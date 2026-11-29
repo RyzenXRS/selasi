@@ -119,4 +119,34 @@ class OrderController extends Controller
             'Status pesanan berhasil diperbarui.'
         );
     }
+
+    /**
+     * Cultivator confirm COD payment
+     */
+    public function konfirmasiCod(Request $request, int $id): JsonResponse
+    {
+        $userId = $request->user()->id_pengguna;
+
+        $order = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))->findOrFail($id);
+
+        if ($order->status_pesanan === Pesanan::STATUS_DIBATALKAN) {
+            return $this->errorResponse('Pesanan yang sudah dibatalkan tidak dapat dikonfirmasi pembayarannya.', 422);
+        }
+
+        if ($order->pembayaran) {
+            $order->pembayaran->update([
+                'status_pembayaran' => \App\Models\Pembayaran::STATUS_LUNAS,
+                'waktu_pembayaran'  => \Illuminate\Support\Carbon::now(),
+            ]);
+        }
+
+        if ($order->status_pesanan === Pesanan::STATUS_MENUNGGU_PEMBAYARAN) {
+            $order->update(['status_pesanan' => Pesanan::STATUS_DIPROSES]);
+        }
+
+        return $this->successResponse(
+            new OrderResource($order->fresh(['detailPesanan.produk', 'pembeli', 'pembayaran'])),
+            'Pembayaran COD berhasil dikonfirmasi.'
+        );
+    }
 }

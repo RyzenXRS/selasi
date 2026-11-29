@@ -1,0 +1,452 @@
+{
+  "algoritma": "Linear Regression",
+  "fitur": [
+    "lag_1",
+    "lag_2",
+    "lag_3"
+  ],
+  "horizon_bulan": 3,
+  "satuan": "kg",
+  "jumlah_transaksi_training": 1151,
+  "jumlah_bulan_training": 81,
+  "last_data_date": "2026-11-01",
+  "koefisien": {
+    "lag_1": 0.622096,
+    "lag_2": 0.175023,
+    "lag_3": -0.28099
+  },
+  "intercept": 41.227374,
+  "evaluasi": {
+    "mae": 2.4407,
+    "rmse": 3.293,
+    "mape": 2.91,
+    "mae_3_bulan": 1.9667,
+    "rmse_3_bulan": 2.6394,
+    "mae_per_horizon": {
+      "bulan_1": 1.8,
+      "bulan_2": 1.6,
+      "bulan_3": 2.5
+    }
+  },
+  "historis_terakhir_3_bulan": [
+    {
+      "periode": "2026-09",
+      "total_penjualan_kg": 86.0
+    },
+    {
+      "periode": "2026-10",
+      "total_penjualan_kg": 85.0
+    },
+    {
+      "periode": "2026-11",
+      "total_penjualan_kg": 77.0
+    }
+  ],
+  "historis_bulanan": [
+    {
+      "periode": "2020-03",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2020-04",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 17
+    },
+    {
+      "periode": "2020-05",
+      "total_penjualan_kg": 89.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2020-06",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2020-07",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2020-08",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2020-09",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 17
+    },
+    {
+      "periode": "2020-10",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2020-11",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2020-12",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2021-01",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2021-02",
+      "total_penjualan_kg": 81.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2021-03",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2021-04",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2021-05",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2021-06",
+      "total_penjualan_kg": 89.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2021-07",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2021-08",
+      "total_penjualan_kg": 89.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2021-09",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 17
+    },
+    {
+      "periode": "2021-10",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2021-11",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2021-12",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-01",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-02",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-03",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2022-04",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2022-05",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2022-06",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2022-07",
+      "total_penjualan_kg": 89.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2022-08",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-09",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-10",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2022-11",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2022-12",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2023-01",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2023-02",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2023-03",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2023-04",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2023-05",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2023-06",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2023-07",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2023-08",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2023-09",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2023-10",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2023-11",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2023-12",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2024-01",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2024-02",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2024-03",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2024-04",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2024-05",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2024-06",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2024-07",
+      "total_penjualan_kg": 89.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2024-08",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2024-09",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2024-10",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2024-11",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2024-12",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 17
+    },
+    {
+      "periode": "2025-01",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2025-02",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2025-03",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 17
+    },
+    {
+      "periode": "2025-04",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2025-05",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2025-06",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2025-07",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2025-08",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2025-09",
+      "total_penjualan_kg": 87.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2025-10",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2025-11",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 16
+    },
+    {
+      "periode": "2025-12",
+      "total_penjualan_kg": 82.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2026-01",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2026-02",
+      "total_penjualan_kg": 83.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2026-03",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2026-04",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 13
+    },
+    {
+      "periode": "2026-05",
+      "total_penjualan_kg": 91.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2026-06",
+      "total_penjualan_kg": 88.0,
+      "jumlah_transaksi": 18
+    },
+    {
+      "periode": "2026-07",
+      "total_penjualan_kg": 90.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2026-08",
+      "total_penjualan_kg": 84.0,
+      "jumlah_transaksi": 12
+    },
+    {
+      "periode": "2026-09",
+      "total_penjualan_kg": 86.0,
+      "jumlah_transaksi": 14
+    },
+    {
+      "periode": "2026-10",
+      "total_penjualan_kg": 85.0,
+      "jumlah_transaksi": 15
+    },
+    {
+      "periode": "2026-11",
+      "total_penjualan_kg": 77.0,
+      "jumlah_transaksi": 15
+    }
+  ]
+}
