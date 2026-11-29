@@ -4,84 +4,445 @@ namespace App\Http\Controllers\API;
 
 use App\Http\Controllers\Controller;
 use App\Models\Pengelolaan;
+use App\Models\Pesanan;
 use App\Models\PrediksiPanen;
-use App\Models\PrediksiPermintaan;
+use App\Services\NotificationReminderService;
 use App\Traits\ApiResponse;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 
 class PrediksiController extends Controller
 {
     use ApiResponse;
 
     /**
-     * Get or calculate harvest prediction for a cultivation batch
+     * Get AI harvest readiness prediction for a cultivation batch.
+     * Inputs are sourced from the batch's own cultivation record fields.
+     * Only batches that have entered the Pendewasaan (maturation) phase are eligible.
      */
     public function panen(Request $request, int $batchId): JsonResponse
     {
-        $batch = Pengelolaan::where('id_pembudidaya', $request->user()->id_pengguna)->findOrFail($batchId);
+        $batch = Pengelolaan::where('id_pembudidaya', $request->user()->id_pengguna)
+            ->with(['perpindahanFase.fase'])
+            ->findOrFail($batchId);
 
-        $prediksi = PrediksiPanen::where('id_pengelolaan', $batch->id_pengelolaan)->latest()->first();
+        // ── Verifikasi batch sudah masuk fase Pendewasaan ──────────────────
+        $sudahPendewasaan = $batch->perpindahanFase->contains(function ($pf) {
+            $namaFase = strtolower((string) ($pf->fase?->nama_fase ?? ''));
+            return str_contains($namaFase, 'pendewasaan') || str_contains($namaFase, 'dewasa');
+        });
 
-        if (!$prediksi) {
-            // Kalkulasi cerdas berbasis umur tanam selada hidroponik (siklus panen 45-55 hari, menyesuaikan pasar)
-            $hariTanam = Carbon::parse($batch->tanggal_tanam)->diffInDays(Carbon::now());
-            $umurPanenMin = 45;
-            $umurPanenMax = 55;
-            $umurMendekati = 38;
-
-            $statusKesiapan = PrediksiPanen::STATUS_BELUM_SIAP;
-            if ($hariTanam >= $umurPanenMin) {
-                $statusKesiapan = PrediksiPanen::STATUS_SIAP;
-            } elseif ($hariTanam >= $umurMendekati) {
-                $statusKesiapan = PrediksiPanen::STATUS_MENDEKATI_SIAP;
-            }
-
-            $prediksi = PrediksiPanen::create([
-                'id_pengelolaan'            => $batch->id_pengelolaan,
-                'status_kesiapan'           => $statusKesiapan,
-                'perkiraan_tanggal_mulai'   => Carbon::parse($batch->tanggal_tanam)->addDays($umurPanenMin)->toDateString(),
-                'perkiraan_tanggal_selesai' => Carbon::parse($batch->tanggal_tanam)->addDays($umurPanenMax)->toDateString(),
-                'nilai_prediksi'            => round($batch->jumlah_tanaman * 0.20, 2), // ~200g per tanaman
-                'created_at'                => Carbon::now(),
-            ]);
+        // Juga boleh jika umur tanaman >= 21 hari (cadangan jika fase belum diatur)
+        $umurHari = (int) Carbon::parse($batch->tanggal_tanam)->diffInDays(Carbon::now());
+        if (!$sudahPendewasaan && $umurHari < 21) {
+            return $this->errorResponse(
+                'Batch ini belum memasuki fase Pendewasaan. Prediksi AI hanya tersedia untuk batch yang sudah dalam fase pendewasaan.',
+                422
+            );
         }
 
-        return $this->successResponse(
-            $prediksi->load('pengelolaan'),
-            'Prediksi kesiapan panen berhasil didapatkan.'
-        );
+        // ── Ekstrak data dari pencatatan batch ─────────────────────────────
+        $dataPendukung = $this->ekstrakDataBatch($batch, $umurHari);
+
+        // ── Panggil layanan AI FastAPI ─────────────────────────────────────
+        $aiUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8001'), '/');
+
+        try {
+            $aiResponse = Http::timeout(10)->post($aiUrl . '/predict', [
+                'umur_tanaman_hari'  => $dataPendukung['umur_tanaman_hari'],
+                'jumlah_tanaman'     => $dataPendukung['jumlah_tanaman'],
+                'nilai_ppm'          => $dataPendukung['nilai_ppm'],
+                'nilai_ph'           => $dataPendukung['nilai_ph'],
+                'suhu'               => $dataPendukung['suhu'],
+                'kondisi_tanaman'    => $dataPendukung['kondisi_tanaman'],
+                'kondisi_instalasi'  => $dataPendukung['kondisi_instalasi'],
+                'kondisi_cuaca'      => $dataPendukung['kondisi_cuaca'],
+            ]);
+        } catch (ConnectionException $e) {
+            return $this->errorResponse(
+                'Layanan AI Prediksi Panen tidak tersedia. Pastikan server Python FastAPI (port 8001) sedang berjalan.',
+                503
+            );
+        }
+
+        if ($aiResponse->failed()) {
+            $detail = $aiResponse->json('detail') ?? 'Layanan AI mengembalikan error.';
+            return $this->errorResponse(
+                is_array($detail) ? implode('; ', array_column($detail, 'msg')) : (string) $detail,
+                $aiResponse->status() >= 500 ? 502 : 422
+            );
+        }
+
+        $aiData = $aiResponse->json();
+        $sisaHari     = (int) ($aiData['sisa_hari_panen'] ?? 0);
+        $totalUmur    = (int) ($aiData['estimasi_total_umur'] ?? ($umurHari + $sisaHari));
+        $statusAi     = (string) ($aiData['status_kesiapan'] ?? 'Belum Siap');
+        $keterangan   = (string) ($aiData['keterangan'] ?? '');
+
+        // Map status AI ke konstanta model
+        $statusMap = [
+            'Siap Panen'  => PrediksiPanen::STATUS_SIAP,
+            'Segera Panen' => PrediksiPanen::STATUS_SIAP,
+            'Belum Siap'  => PrediksiPanen::STATUS_BELUM_SIAP,
+        ];
+        $statusKesiapan = $statusMap[$statusAi] ?? PrediksiPanen::STATUS_BELUM_SIAP;
+        if (str_contains(strtolower($statusAi), 'mendekati') || ($sisaHari > 0 && $sisaHari <= 7)) {
+            $statusKesiapan = PrediksiPanen::STATUS_MENDEKATI_SIAP;
+        }
+
+        $mulai   = Carbon::now()->addDays(max(0, $sisaHari))->toDateString();
+        $selesai = Carbon::now()->addDays(max(0, $sisaHari) + 3)->toDateString();
+
+        // ── Simpan / perbarui hasil prediksi ──────────────────────────────
+        // Hapus prediksi lama lalu buat baru (tabel tidak punya updated_at)
+        PrediksiPanen::where('id_pengelolaan', $batch->id_pengelolaan)->delete();
+        $prediksi = PrediksiPanen::create([
+            'id_pengelolaan'            => $batch->id_pengelolaan,
+            'status_kesiapan'           => $statusKesiapan,
+            'perkiraan_tanggal_mulai'   => $mulai,
+            'perkiraan_tanggal_selesai' => $selesai,
+            'nilai_prediksi'            => round($batch->jumlah_tanaman * 0.20, 2),
+            'created_at'                => Carbon::now(),
+        ]);
+
+        return $this->successResponse([
+            'prediksi' => [
+                'sisa_hari_panen'           => $sisaHari,
+                'estimasi_total_umur'       => $totalUmur,
+                'rentang_panen'             => $aiData['rentang_panen'] ?? '45 - 55 hari',
+                'status_kesiapan'           => $statusAi,
+                'status_kesiapan_kode'      => $statusKesiapan,
+                'keterangan'                => $keterangan,
+                'perkiraan_tanggal_mulai'   => $mulai,
+                'perkiraan_tanggal_selesai' => $selesai,
+                'algoritma'                 => 'Gradient Boosting Regressor',
+            ],
+            'data_pendukung' => $dataPendukung,
+        ], 'Prediksi kesiapan panen berhasil didapatkan.');
     }
 
     /**
-     * Get demand forecasts for cultivator
+     * Extract and normalize all 8 AI model input features from the batch's cultivation record.
+     * Fields: kondisi_tanaman, kondisi_air_nutrisi (ppm), kondisi_instalasi,
+     *         kondisi_lingkungan (suhu + cuaca from pembudidaya's own input), nilai_ph, jumlah_tanaman.
+     */
+    private function ekstrakDataBatch(\App\Models\Pengelolaan $batch, int $umurHari): array
+    {
+        $kondisiLingkungan = (string) ($batch->kondisi_lingkungan ?? '');
+        $kondisiTanamanRaw = (string) ($batch->kondisi_tanaman ?? '');
+        $kondisiInstalasi  = (string) ($batch->kondisi_instalasi ?? '');
+        $kondisiAirNutrisi = (string) ($batch->kondisi_air_nutrisi ?? '');
+
+        // ── PPM: ekstrak angka dari teks kondisi_air_nutrisi ───────────────
+        $nilaiPpm = 700;
+        if (preg_match('/(\d{3,4})\s*(?:ppm)?(?:\s*[-–]\s*\d{3,4})?\s*(?:ppm)?/i', $kondisiAirNutrisi, $m)) {
+            $nilaiPpm = (int) $m[1];
+        }
+        $nilaiPpm = max(200, min(1500, $nilaiPpm));
+
+        // ── Suhu: ekstrak dari kondisi_lingkungan (inputan pembudidaya) ────
+        $suhu = 28.0;
+        if (preg_match('/suhu\s*[:=]?\s*([\d]+(?:[.,]\d+)?)\s*°?\s*C/i', $kondisiLingkungan, $ms)) {
+            $suhu = (float) str_replace(',', '.', $ms[1]);
+        } elseif (preg_match('/([\d]+(?:[.,]\d+)?)\s*°?\s*C/i', $kondisiLingkungan, $ms)) {
+            $suhu = (float) str_replace(',', '.', $ms[1]);
+        }
+        $suhu = max(15.0, min(40.0, $suhu));
+
+        // ── Kondisi cuaca: ekstrak dari kondisi_lingkungan (inputan pembudidaya) ─
+        $kondisiCuaca = 'cerah';
+        $ling = strtolower($kondisiLingkungan);
+        if (str_contains($ling, 'hujan')) {
+            $kondisiCuaca = 'hujan';
+        } elseif (str_contains($ling, 'mendung')) {
+            $kondisiCuaca = 'mendung';
+        } elseif (str_contains($ling, 'berawan') || str_contains($ling, 'awan')) {
+            $kondisiCuaca = 'berawan';
+        } else {
+            $kondisiCuaca = 'cerah';
+        }
+
+        // ── Kondisi tanaman: normalisasi ke enum model ─────────────────────
+        $tanamanLower = strtolower($kondisiTanamanRaw);
+        if (str_contains($tanamanLower, 'kuning') || str_contains($tanamanLower, 'menguning')) {
+            $kondisiTanaman = 'daun_menguning';
+        } elseif (str_contains($tanamanLower, 'lambat')) {
+            $kondisiTanaman = 'pertumbuhan_lambat';
+        } elseif (str_contains($tanamanLower, 'layu')) {
+            $kondisiTanaman = 'layu';
+        } elseif (str_contains($tanamanLower, 'kutilang')) {
+            $kondisiTanaman = 'kutilang';
+        } else {
+            $kondisiTanaman = 'sehat';
+        }
+
+        // ── Kondisi instalasi: normalisasi ke enum model ───────────────────
+        $instalLower = strtolower($kondisiInstalasi);
+        if (str_contains($instalLower, 'rusak') || str_contains($instalLower, 'bocor')) {
+            $kondisiInstalasiNorm = 'rusak';
+        } elseif (str_contains($instalLower, 'terganggu') || str_contains($instalLower, 'gangguan') || str_contains($instalLower, 'tersumbat')) {
+            $kondisiInstalasiNorm = 'terganggu';
+        } else {
+            $kondisiInstalasiNorm = 'normal';
+        }
+
+        // ── Nilai pH ───────────────────────────────────────────────────────
+        $nilaiPh = (float) ($batch->nilai_ph ?? 6.2);
+        $nilaiPh = max(4.0, min(8.0, $nilaiPh));
+
+        // ── Umur tanaman (clamp sesuai range model) ───────────────────────
+        $umurModel = max(21, min(55, $umurHari));
+
+        return [
+            'umur_tanaman_hari'      => $umurModel,
+            'umur_tanaman_hari_asli' => $umurHari,
+            'jumlah_tanaman'         => (int) ($batch->jumlah_tanaman ?? 100),
+            'nilai_ppm'              => $nilaiPpm,
+            'nilai_ph'               => $nilaiPh,
+            'suhu'                   => $suhu,
+            'kondisi_tanaman'        => $kondisiTanaman,
+            'kondisi_tanaman_asli'   => $kondisiTanamanRaw,
+            'kondisi_instalasi'      => $kondisiInstalasiNorm,
+            'kondisi_instalasi_asli' => $kondisiInstalasi,
+            'kondisi_cuaca'          => $kondisiCuaca,
+            'kondisi_lingkungan_asli' => $kondisiLingkungan,
+            'kondisi_air_nutrisi_asli' => $kondisiAirNutrisi,
+            'kode_pengelolaan'       => $batch->kode_pengelolaan,
+            'tanggal_tanam'          => $batch->tanggal_tanam?->format('Y-m-d'),
+        ];
+    }
+
+    /**
+     * Get real-time market demand forecast (Training dataset + real DB purchase transactions -> Linear Regression 3-month recursive)
      */
     public function permintaan(Request $request): JsonResponse
     {
         $userId = $request->user()->id_pengguna;
+        $aiUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8001'), '/');
 
-        $prediksiList = PrediksiPermintaan::where('id_pembudidaya', $userId)
-            ->orderBy('id_prediksi_permintaan', 'desc')
-            ->get();
-
-        if ($prediksiList->isEmpty()) {
-            // Buat prediksi AI default untuk bulan berjalan jika belum ada
-            $prediksiDefault = PrediksiPermintaan::create([
-                'id_pembudidaya'   => $userId,
-                'periode_mulai'    => Carbon::now()->startOfMonth()->toDateString(),
-                'periode_selesai'  => Carbon::now()->endOfMonth()->toDateString(),
-                'tanggal_prediksi' => Carbon::now()->toDateString(),
-                'hasil_prediksi'   => 300.00,
-                'satuan'           => 'ikat',
-                'created_at'       => Carbon::now(),
-            ]);
-            $prediksiList = collect([$prediksiDefault]);
+        try {
+            $healthRes = Http::timeout(8)->get($aiUrl . '/predict-pasar/health');
+        } catch (ConnectionException $e) {
+            return $this->errorResponse(
+                'Layanan AI Prediksi Pasar tidak tersedia. Pastikan server Python FastAPI (port 8001) sedang berjalan.',
+                503
+            );
         }
 
-        return $this->successResponse(
+        if ($healthRes->failed()) {
+            return $this->errorResponse('Gagal terhubung ke layanan AI Prediksi Pasar.', 502);
+        }
+
+        $healthData = $healthRes->json();
+        $trainingHistoris = $healthData['historis_bulanan'] ?? [];
+
+        if (empty($trainingHistoris)) {
+            $evalFile = base_path('selasi-ai/model_pasar_eval.json');
+            if (is_file($evalFile)) {
+                $evalJson = json_decode((string) file_get_contents($evalFile), true);
+                $trainingHistoris = $evalJson['historis_bulanan'] ?? [];
+            }
+        }
+
+        [$mergedHistoris, $sumberData] = $this->buildCombinedMonthlyHistory($userId, $trainingHistoris);
+
+        if ($mergedHistoris->count() < 3) {
+            return $this->errorResponse(
+                'Minimal diperlukan 3 bulan data historis untuk melakukan prediksi Linear Regression (lag_1, lag_2, lag_3).',
+                422
+            );
+        }
+
+        $lastThree = $mergedHistoris->slice(-3)->values();
+        $lagValues = $lastThree->map(fn($r) => (float) $r['total_penjualan_kg'])->all();
+        $lastPeriod = $lastThree->last()['periode'];
+
+        try {
+            $response = Http::timeout(10)->post($aiUrl . '/predict-pasar', [
+                'historis'    => $lagValues,
+                'last_period' => $lastPeriod,
+            ]);
+        } catch (ConnectionException $e) {
+            return $this->errorResponse(
+                'Layanan AI Prediksi Pasar tidak tersedia. Pastikan server Python FastAPI (port 8001) sedang berjalan.',
+                503
+            );
+        }
+
+        if ($response->failed()) {
+            $detail = $response->json('detail') ?? 'Gagal memproses prediksi pada layanan AI.';
+            return $this->errorResponse($detail, $response->status() >= 400 ? $response->status() : 502);
+        }
+
+        $aiData = $response->json();
+        $prediksiList = $aiData['prediksi'] ?? [];
+        $lastActual = $mergedHistoris->last();
+
+        app(NotificationReminderService::class)->notifyMonthlyMarketPrediction(
+            $userId,
             $prediksiList,
-            'Prediksi permintaan pasar berhasil diambil.'
+            $lastPeriod
         );
+
+        return $this->successResponse([
+            'insufficient_data' => false,
+            'historis'          => $mergedHistoris->values(),
+            'prediksi'          => $prediksiList,
+            'ringkasan'         => [
+                'bulan_terakhir_aktual' => $lastActual,
+                'prediksi_bulan_1'      => $prediksiList[0] ?? null,
+                'prediksi_bulan_2'      => $prediksiList[1] ?? null,
+                'prediksi_bulan_3'      => $prediksiList[2] ?? null,
+            ],
+            'model_info'        => [
+                'algoritma'          => $aiData['algoritma'] ?? 'Linear Regression',
+                'fitur'              => $aiData['fitur'] ?? ['lag_1', 'lag_2', 'lag_3'],
+                'horizon_bulan'      => $aiData['horizon_bulan'] ?? 3,
+                'satuan'             => $aiData['satuan'] ?? 'kg',
+                'last_data_date'     => $lastPeriod,
+                'last_training_date' => $aiData['training_info']['last_training_date'] ?? null,
+                'status'             => 'Aktif (Terhubung FastAPI)',
+                'sumber_data'        => $sumberData,
+            ],
+            'evaluasi'          => $aiData['evaluasi'] ?? [],
+        ], 'Prediksi permintaan pasar berhasil diambil.');
+    }
+
+    /**
+     * Get monthly aggregated historical sales (training + database)
+     */
+    public function riwayatPermintaan(Request $request): JsonResponse
+    {
+        $userId = $request->user()->id_pengguna;
+        $aiUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8001'), '/');
+
+        $trainingHistoris = [];
+        try {
+            $healthRes = Http::timeout(5)->get($aiUrl . '/predict-pasar/health');
+            if ($healthRes->successful()) {
+                $trainingHistoris = $healthRes->json('historis_bulanan') ?? [];
+            }
+        } catch (ConnectionException $e) {
+            // Abaikan jika AI offline, tetap lanjut baca file evaluasi / data DB
+        }
+
+        if (empty($trainingHistoris)) {
+            $evalFile = base_path('selasi-ai/model_pasar_eval.json');
+            if (is_file($evalFile)) {
+                $evalJson = json_decode((string) file_get_contents($evalFile), true);
+                $trainingHistoris = $evalJson['historis_bulanan'] ?? [];
+            }
+        }
+
+        [$mergedHistoris, $sumberData] = $this->buildCombinedMonthlyHistory($userId, $trainingHistoris);
+
+        return $this->successResponse([
+            'sumber_data' => $sumberData,
+            'total_bulan' => $mergedHistoris->count(),
+            'historis'    => $mergedHistoris->values(),
+        ], 'Riwayat penjualan bulanan berhasil diambil.');
+    }
+
+    /**
+     * Get model evaluation metrics from FastAPI
+     */
+    public function evaluasiPermintaan(): JsonResponse
+    {
+        $aiUrl = rtrim((string) config('services.ai.url', 'http://127.0.0.1:8001'), '/');
+
+        try {
+            $response = Http::timeout(8)->get($aiUrl . '/predict-pasar/health');
+        } catch (ConnectionException $e) {
+            return $this->errorResponse(
+                'Layanan AI Prediksi Pasar tidak tersedia (port 8001).',
+                503
+            );
+        }
+
+        if ($response->failed()) {
+            return $this->errorResponse('Gagal mengambil evaluasi model dari layanan AI.', 502);
+        }
+
+        return $this->successResponse($response->json(), 'Evaluasi model prediksi pasar berhasil diambil.');
+    }
+
+    /**
+     * Combine monthly training dataset history with real completed purchase transactions from database.
+     *
+     * @return array{0: Collection, 1: string}
+     */
+    private function buildCombinedMonthlyHistory(int $userId, array $trainingHistoris): array
+    {
+        $merged = [];
+
+        foreach ($trainingHistoris as $row) {
+            $periode = $row['periode'] ?? null;
+            if (!$periode) {
+                continue;
+            }
+            $merged[$periode] = [
+                'periode'            => $periode,
+                'total_penjualan_kg' => round((float) ($row['total_penjualan_kg'] ?? 0), 2),
+                'jumlah_transaksi'   => (int) ($row['jumlah_transaksi'] ?? 0),
+                'sumber'             => 'Dataset Training',
+            ];
+        }
+
+        $dbMonthly = $this->queryMonthlySales($userId);
+        if ($dbMonthly->isEmpty()) {
+            $dbMonthly = $this->queryMonthlySales(null);
+        }
+
+        $hasDbData = $dbMonthly->isNotEmpty();
+
+        foreach ($dbMonthly as $row) {
+            $periode = $row->periode;
+            $dbKg = round((float) $row->total_penjualan_kg, 2);
+            $dbTrx = (int) $row->jumlah_transaksi;
+
+            if (isset($merged[$periode])) {
+                $merged[$periode]['total_penjualan_kg'] = round($merged[$periode]['total_penjualan_kg'] + $dbKg, 2);
+                $merged[$periode]['jumlah_transaksi'] += $dbTrx;
+                $merged[$periode]['sumber'] = 'Dataset Training + Transaksi Pembelian';
+            } else {
+                $merged[$periode] = [
+                    'periode'            => $periode,
+                    'total_penjualan_kg' => $dbKg,
+                    'jumlah_transaksi'   => $dbTrx,
+                    'sumber'             => 'Transaksi Pembelian',
+                ];
+            }
+        }
+
+        ksort($merged);
+
+        $sumberLabel = $hasDbData
+            ? 'Dataset Training + Riwayat Transaksi Pembelian (Database)'
+            : 'Dataset Training (dataset_pasar_new.csv)';
+
+        return [collect(array_values($merged)), $sumberLabel];
+    }
+
+    private function queryMonthlySales(?int $userId): Collection
+    {
+        $query = DB::table('detail_pesanan')
+            ->join('pesanan', 'detail_pesanan.id_pesanan', '=', 'pesanan.id_pesanan')
+            ->join('produk', 'detail_pesanan.id_produk', '=', 'produk.id_produk')
+            ->where('pesanan.status_pesanan', Pesanan::STATUS_SELESAI);
+
+        if ($userId !== null) {
+            $query->where('produk.id_pembudidaya', $userId);
+        }
+
+        return $query
+            ->selectRaw("DATE_FORMAT(pesanan.tanggal_pesanan, '%Y-%m') as periode, SUM(detail_pesanan.jumlah) as total_penjualan_kg, COUNT(DISTINCT pesanan.id_pesanan) as jumlah_transaksi")
+            ->groupBy('periode')
+            ->orderBy('periode', 'asc')
+            ->get();
     }
 }

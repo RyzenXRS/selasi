@@ -41,19 +41,32 @@ async function refreshNotifFromBackend() {
       if (res && res.ok) {
         const json = await res.json();
         const list = Array.isArray(json) ? json : (json.data?.data || json.data || []);
-        if (list.length > 0) {
-          const mapped = list.map((item) => ({
+        const mapped = list.map((item) => {
+          const jenis = String(item.jenis_notifikasi || "").toUpperCase();
+          const judulMap = {
+            PESANAN_BARU: "Pesanan Baru Masuk",
+            PESANAN_DIBATALKAN: "Pesanan Dibatalkan Pembeli",
+            PENGINGAT_FASE: "Pengingat Pindah Fase",
+            PENGINGAT_TODO: "Pengingat To-Do Harian",
+            PREDIKSI_PANEN: "Perkiraan Waktu Panen AI",
+            PREDIKSI_PASAR: "Pembaruan Prediksi Pasar",
+            BATAS_UMUR_PANEN: "Batas Umur Panen",
+          };
+          const judulDefault = judulMap[jenis]
+            || (item.jenis_notifikasi ? (item.jenis_notifikasi.charAt(0).toUpperCase() + item.jenis_notifikasi.slice(1).toLowerCase().replace(/_/g, " ")) : "Notifikasi Budidaya");
+          const isPenjualan = jenis === "PESANAN_BARU" || jenis === "PESANAN_DIBATALKAN" || jenis === "PREDIKSI_PASAR";
+          return {
             id_notifikasi: item.id_notifikasi || item.id,
-            judul_notifikasi: item.judul_notifikasi || (item.jenis_notifikasi ? (item.jenis_notifikasi.charAt(0).toUpperCase() + item.jenis_notifikasi.slice(1).replace(/_/g, ' ')) : "Notifikasi Budidaya"),
+            judul_notifikasi: item.judul_notifikasi || judulDefault,
             isi_notifikasi: item.isi_notifikasi || item.message || "-",
             tanggal_notifikasi: item.waktu_notifikasi || item.created_at || new Date().toISOString(),
             status_notifikasi: item.status_dibaca ? "Sudah Dibaca" : "Belum Dibaca",
-            jenis_notifikasi: item.jenis_notifikasi || "Budidaya",
-            referensi_notifikasi: item.referensi_notifikasi || (item.id_pengelolaan ? "Batch #" + item.id_pengelolaan : "-"),
-          }));
-          notifTulis(mapped);
-          updateBadgeDOM();
-        }
+            jenis_notifikasi: isPenjualan ? "Penjualan" : (item.jenis_notifikasi || "Budidaya"),
+            referensi_notifikasi: item.referensi_notifikasi || (item.id_pengelolaan ? "Batch #" + item.id_pengelolaan : (isPenjualan ? "Penjualan" : "-")),
+          };
+        });
+        notifTulis(mapped);
+        updateBadgeDOM();
       }
     } catch (_) {}
   }

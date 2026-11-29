@@ -94,9 +94,12 @@ function badgeClass(status) {
   }
 }
 
-// UC30: tombol COD hanya untuk pesanan COD yang statusnya masih "Belum Dibayar"
+// UC30: tombol COD hanya untuk pesanan COD yang statusnya masih belum dibayar / menunggu dan tidak dibatalkan
 const isCod = (p) => /\bcod\b|bayar di tempat/i.test(String(p.metode_pembayaran || ""));
-const belumDibayar = (p) => norm(p.status_pembayaran) === "belum dibayar";
+const belumDibayar = (p) =>
+  ["belum dibayar", "menunggu", "menunggu pembayaran", "pending"].includes(norm(p.status_pembayaran)) &&
+  norm(p.status_pesanan) !== "dibatalkan";
+const sudahFinal = (p) => ["selesai", "dibatalkan"].includes(norm(p.status_pesanan));
 
 // ---------- Data contoh (hanya untuk mode FE saja atau ?demo=...) ----------
 function contoh() {
@@ -341,12 +344,17 @@ function renderDetail() {
 
   // UC30: pre-condition tombol COD
   $("btn-cod").hidden = !(isCod(p) && belumDibayar(p));
+  // Status Selesai / Dibatalkan sudah final, tidak bisa ubah status lagi
+  $("btn-edit").hidden = sudahFinal(p);
 
   $("dt-nomor").focus();
 }
 
 // ---------- UC28: edit status ----------
 function bukaEdit() {
+  if (sudahFinal(aktif)) {
+    return showAlert("alert", "Pesanan yang sudah " + (aktif.status_pesanan || "selesai") + " tidak dapat diubah statusnya lagi.");
+  }
   show("notice", false);
   show("ed-alert", false);
   showOnly("edit");

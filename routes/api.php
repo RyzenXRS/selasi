@@ -82,7 +82,9 @@ Route::prefix('v1')->middleware(['auth:sanctum'])->group(function () {
         // Prediksi AI
         Route::get('/batches/{id}/prediksi-panen', [\App\Http\Controllers\API\PrediksiController::class, 'panen']);
         Route::get('/pengelolaan/{id}/prediksi-panen', [\App\Http\Controllers\API\PrediksiController::class, 'panen']);
-        Route::get('/prediksi-permintaan',         [\App\Http\Controllers\API\PrediksiController::class, 'permintaan']);
+        Route::get('/prediksi-permintaan',          [\App\Http\Controllers\API\PrediksiController::class, 'permintaan']);
+        Route::get('/prediksi-permintaan/riwayat',  [\App\Http\Controllers\API\PrediksiController::class, 'riwayatPermintaan']);
+        Route::get('/prediksi-permintaan/evaluasi', [\App\Http\Controllers\API\PrediksiController::class, 'evaluasiPermintaan']);
 
         // To-Do List Harian
         Route::get('/tasks',                [\App\Http\Controllers\API\TaskController::class, 'index']);
@@ -109,6 +111,7 @@ Route::prefix('v1')->middleware(['auth:sanctum'])->group(function () {
 
         // Kelola Pesanan Masuk & Transaksi Pembudidaya
         Route::get('/cultivator/orders',                      [\App\Http\Controllers\API\OrderController::class, 'cultivatorOrders']);
+        Route::get('/cultivator/orders/{id}',                 [\App\Http\Controllers\API\OrderController::class, 'show']);
         Route::put('/cultivator/orders/{id}/status',          [\App\Http\Controllers\API\OrderController::class, 'updateStatus']);
         Route::patch('/cultivator/orders/{id}/status',        [\App\Http\Controllers\API\OrderController::class, 'updateStatus']);
         Route::post('/cultivator/orders/{id}/konfirmasi-cod', [\App\Http\Controllers\API\OrderController::class, 'konfirmasiCod']);

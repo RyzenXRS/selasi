@@ -1,0 +1,36 @@
+{
+    "algoritma": "GradientBoostingRegressor",
+    "versi_sklearn": "1.9.1",
+    "fitur": [
+        "umur_tanaman_hari",
+        "jumlah_tanaman",
+        "nilai_ppm",
+        "nilai_ph",
+        "suhu",
+        "kondisi_tanaman",
+        "kondisi_instalasi",
+        "kondisi_cuaca"
+    ],
+    "target": "sisa_hari_panen",
+    "hyperparameter": {
+        "learning_rate": 0.019794771074932348,
+        "loss": "huber",
+        "max_depth": 2,
+        "max_features": null,
+        "min_samples_leaf": 9,
+        "min_samples_split": 4,
+        "n_estimators": 458,
+        "subsample": 0.6658623412571767
+    },
+    "metrik_data_uji": {
+        "MAE": 1.3613,
+        "RMSE": 1.737,
+        "R2 Score": 0.9105,
+        "Akurasi ±1 hari (%)": 45.0,
+        "Akurasi ±2 hari (%)": 75.75
+    },
+    "residual_kuantil": {
+        "q10": -2.121403964481736,
+        "q90": 2.12541708533282
+    }
+}

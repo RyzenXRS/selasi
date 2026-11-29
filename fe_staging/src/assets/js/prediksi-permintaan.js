@@ -1,13 +1,12 @@
 // Melihat Data Prediksi Permintaan Pasar (UC19).
-// GET ENDPOINTS.prediksiPermintaan (/prediksi-permintaan) -> PrediksiController@permintaan.
-// Backend mengirim daftar prediksi: periode_mulai, periode_selesai, hasil_prediksi, satuan (terbaru dulu).
-// Data aktual penjualan (Bulan Penjualan, Jumlah Penjualan Aktual) belum dikirim oleh endpoint itu; kalau backend
-// menambahkannya (kunci "aktual"), tabel terisi otomatis.
+// GET ENDPOINTS.prediksiPermintaan (/prediksi-permintaan) -> PrediksiController@permintaan -> FastAPI Linear Regression.
+// Grafik menampilkan prediksi penjualan 3 bulan ke depan dari bulan ini.
+// Tabel menampilkan data aktual penjualan dari 3 bulan terakhir (diambil dari dataset / transaksi selesai).
 
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-const kg = (n) => Number(n).toLocaleString("id-ID", { maximumFractionDigits: 2 }) + " kg";
+const kg = (n) => Math.round(Number(n)).toLocaleString("id-ID", { maximumFractionDigits: 0 }) + " kg";
 
 // ---------- Membaca respons backend ----------
 const ambil = (o, kunci) => { for (const k of kunci) if (o && o[k] !== undefined && o[k] !== null) return o[k]; return undefined; };
@@ -20,24 +19,19 @@ function labelBulan(v) {
 function barisBulan(arr) {
   return (Array.isArray(arr) ? arr : [])
     .map((x) => ({
-      bulan: labelBulan(ambil(x, ["periode_mulai", "bulan_prediksi", "bulan_penjualan", "bulan", "periode", "month"])), // Bulan Prediksi / Bulan Penjualan
-      jumlah: Number(ambil(x, ["hasil_prediksi", "jumlah_prediksi_permintaan", "jumlah_penjualan_aktual", "jumlah", "nilai", "value"])), // Jumlah
+      bulan: labelBulan(ambil(x, ["periode", "periode_mulai", "bulan_prediksi", "bulan_penjualan", "bulan", "month"])),
+      jumlah: Number(ambil(x, ["prediksi_penjualan_kg", "total_penjualan_kg", "hasil_prediksi", "jumlah_prediksi_permintaan", "jumlah_penjualan_aktual", "jumlah", "nilai", "value"])),
     }))
     .filter((r) => Number.isFinite(r.jumlah));
 }
-// Daftar dari backend terbaru dulu. Satu bulan hanya dipakai sekali (yang terbaru), diambil tiga bulan, lalu diurutkan dari yang paling awal.
-function tigaBulan(arr) {
-  const sudah = new Set(), hasil = [];
-  for (const r of barisBulan(arr)) { if (sudah.has(r.bulan)) continue; sudah.add(r.bulan); hasil.push(r); if (hasil.length === 3) break; }
-  return hasil.reverse();
-}
 function baca(json) {
   const d = json.data ?? json;
-  if (Array.isArray(d)) return { prediksi: tigaBulan(d), aktual: [] };
-  return {
-    prediksi: tigaBulan(ambil(d, ["prediksi", "prediction", "predictions", "forecast", "hasil_prediksi"])),
-    aktual: barisBulan(ambil(d, ["aktual", "actual", "data_aktual", "penjualan_aktual", "historis"])),
-  };
+  if (Array.isArray(d)) return { prediksi: barisBulan(d).slice(0, 3), aktual: [] };
+  const prediksi = barisBulan(ambil(d, ["prediksi", "prediction", "predictions", "forecast", "hasil_prediksi"])).slice(0, 3);
+  const aktualAll = barisBulan(ambil(d, ["aktual", "actual", "data_aktual", "penjualan_aktual", "historis"]));
+  // Ambil 3 bulan aktual terakhir
+  const aktual = aktualAll.slice(-3);
+  return { prediksi, aktual };
 }
 
 // ---------- Grafik prediksi (SVG) ----------
@@ -89,7 +83,6 @@ function gambarGrafik(data) {
     svg.appendChild(c);
   });
   $("grafik").replaceChildren(svg);
-  // Panjang garis dipakai animasi menggambar
   try { line.style.setProperty("--len", Math.ceil(line.getTotalLength()) + 2); } catch (_) { line.style.setProperty("--len", 1200); }
 }
 
@@ -106,8 +99,6 @@ function isiTabel(data) {
 }
 
 // ---------- Mulai ----------
-// Ada batas waktu 20 detik supaya halaman tidak menggantung kalau backend atau layanan AI (port 8001) tidak merespons.
-// Placeholder disembunyikan dengan style (tidak bergantung CSS), dan ada keterangan kalau datanya kosong.
 (async function init() {
   const alertEl = $("alert");
   const sembunyikanSkel = () => { $("sk-grafik").style.display = "none"; $("sk-tabel").style.display = "none"; };
@@ -125,9 +116,12 @@ function isiTabel(data) {
     const res = await apiFetch(ENDPOINTS.prediksiPermintaan, { signal: kontrol.signal });
     clearTimeout(timer);
     if (!res) return; // 401: sudah logout
-    if (!res.ok) throw new Error("HTTP " + res.status);
+    const payload = await res.json();
+    if (!res.ok || payload.success === false) {
+      throw new Error(payload.message || "HTTP " + res.status);
+    }
 
-    const { prediksi, aktual } = baca(await res.json());
+    const { prediksi, aktual } = baca(payload);
     sembunyikanSkel();
 
     if (prediksi.length) gambarGrafik(prediksi);

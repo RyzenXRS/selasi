@@ -476,18 +476,18 @@ async function fetchTx() {
   if (DEMO === "kosong") return [];
   if (OFFLINE) {
     await new Promise((r) => setTimeout(r, 300));
-    return contohTx();
+    return contohTx().filter((p) => norm(p.status_pesanan) === "selesai");
   }
   try {
-    const res = await apiFetch(TX_PATH + "?per_page=100");
+    const res = await apiFetch(TX_PATH + "?status=SELESAI&per_page=100");
     if (!res) return []; // 401 -> sudah logout otomatis
     if (!res.ok) throw new Error("HTTP " + res.status);
     const json = await res.json();
     const list = Array.isArray(json) ? json : (json.data?.data || json.data || []);
-    return list.map(mapOrderToTx);
+    return list.map(mapOrderToTx).filter((p) => norm(p.status_pesanan) === "selesai");
   } catch (err) {
     console.warn("[RIWAYAT TX] Gagal fetch dari BE, fallback contoh:", err);
-    return contohTx();
+    return contohTx().filter((p) => norm(p.status_pesanan) === "selesai");
   }
 }
 async function fetchDetailTx(id) {

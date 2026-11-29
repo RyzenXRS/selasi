@@ -35,19 +35,23 @@ async function ambilNotifikasi() {
       if (res && res.ok) {
         const json = await res.json();
         const list = Array.isArray(json) ? json : (json.data?.data || json.data || []);
-        if (list.length > 0) {
-          const mapped = list.map((item) => ({
+        const mapped = list.map((item) => {
+          const jenis = String(item.jenis_notifikasi || "").toUpperCase();
+          const judulDefault = jenis === "PESANAN_BARU"
+            ? "Pesanan Baru Masuk"
+            : (item.jenis_notifikasi ? (item.jenis_notifikasi.charAt(0).toUpperCase() + item.jenis_notifikasi.slice(1).toLowerCase().replace(/_/g, " ")) : "Notifikasi Budidaya");
+          return {
             id_notifikasi: item.id_notifikasi || item.id,
-            judul_notifikasi: item.judul_notifikasi || (item.jenis_notifikasi ? (item.jenis_notifikasi.charAt(0).toUpperCase() + item.jenis_notifikasi.slice(1).replace(/_/g, ' ')) : "Notifikasi Budidaya"),
+            judul_notifikasi: item.judul_notifikasi || judulDefault,
             isi_notifikasi: item.isi_notifikasi || item.message || "-",
             tanggal_notifikasi: item.waktu_notifikasi || item.created_at || new Date().toISOString(),
             status_notifikasi: item.status_dibaca ? "Sudah Dibaca" : "Belum Dibaca",
-            jenis_notifikasi: item.jenis_notifikasi || "Budidaya",
-            referensi_notifikasi: item.referensi_notifikasi || (item.id_pengelolaan ? "Batch #" + item.id_pengelolaan : "-"),
-          }));
-          notifTulis(mapped);
-          return mapped;
-        }
+            jenis_notifikasi: jenis === "PESANAN_BARU" ? "Penjualan" : (item.jenis_notifikasi || "Budidaya"),
+            referensi_notifikasi: item.referensi_notifikasi || (item.id_pengelolaan ? "Batch #" + item.id_pengelolaan : (jenis === "PESANAN_BARU" ? "Penjualan" : "-")),
+          };
+        });
+        notifTulis(mapped);
+        return mapped;
       }
     } catch (e) {
       console.warn("[NOTIF API] Gagal fetch dari BE, fallback lokal:", e);

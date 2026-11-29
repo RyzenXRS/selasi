@@ -129,11 +129,19 @@ class OrderController extends Controller
 
         $order = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))->findOrFail($id);
 
+        if ($order->status_pesanan === Pesanan::STATUS_DIBATALKAN) {
+            return $this->errorResponse('Pesanan yang sudah dibatalkan tidak dapat dikonfirmasi pembayarannya.', 422);
+        }
+
         if ($order->pembayaran) {
             $order->pembayaran->update([
                 'status_pembayaran' => \App\Models\Pembayaran::STATUS_LUNAS,
                 'waktu_pembayaran'  => \Illuminate\Support\Carbon::now(),
             ]);
+        }
+
+        if ($order->status_pesanan === Pesanan::STATUS_MENUNGGU_PEMBAYARAN) {
+            $order->update(['status_pesanan' => Pesanan::STATUS_DIPROSES]);
         }
 
         return $this->successResponse(

@@ -269,7 +269,7 @@ if (views.login) {
         const r = await post(EP.forgot, { email });
         if (!r.ok) return gagal("Email Pemulihan tidak sesuai");
 
-        pemulihan = { email, kode: "" };
+        pemulihan = { email, kode: "", token: "" };
         showView("code");
         $("code-hint").textContent = "Masukkan 6 karakter kode yang dikirim ke " + email + ".";
         $("code-input").value = "";
@@ -298,6 +298,7 @@ if (views.login) {
         if (!r.ok) return gagal("Kode Verifikasi tidak sesuai");
 
         pemulihan.kode = kode;
+        pemulihan.token = (r.data && (r.data.data?.token ?? r.data.token)) || "";
         showView("reset");
         $("reset-password").value = "";
         $("reset-confirm").value = "";
@@ -326,6 +327,7 @@ if (views.login) {
           email: pemulihan.email,
           kode: pemulihan.kode,
           code: pemulihan.kode,
+          token: pemulihan.token,
           password,
           password_confirmation: konfirmasi,
         });

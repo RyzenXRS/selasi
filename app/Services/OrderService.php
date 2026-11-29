@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\DetailPesanan;
+use App\Models\Notifikasi;
 use App\Models\Pembayaran;
 use App\Models\Pengguna;
 use App\Models\Pesanan;
@@ -92,13 +93,34 @@ class OrderService
                 }
             }
 
+            // Kirim notifikasi pesanan baru ke masing-masing pembudidaya terkait
+            $cultivatorIds = $cart->items->pluck('produk.id_pembudidaya')->filter()->unique();
+            $nomorPesanan  = 'ORD-' . str_pad((string) $pesanan->id_pesanan, 3, '0', STR_PAD_LEFT);
+            $totalFormatted = number_format($totalHarga, 0, ',', '.');
+            foreach ($cultivatorIds as $cId) {
+                Notifikasi::create([
+                    'id_pengguna'      => $cId,
+                    'id_pengelolaan'   => null,
+                    'jenis_notifikasi' => 'PESANAN_BARU',
+                    'isi_notifikasi'   => "Pesanan baru {$nomorPesanan} dari {$pembeli->nama} sebesar Rp {$totalFormatted} (Metode: {$metodePembayaran}).",
+                    'status_dibaca'    => false,
+                    'waktu_notifikasi' => Carbon::now(),
+                ]);
+            }
+
             return $pesanan->fresh(['detailPesanan.produk', 'pembeli', 'pembayaran']);
         });
     }
 
     public function updateOrderStatus(Pesanan $pesanan, array $data): Pesanan
     {
-        $status = strtoupper($data['status_pesanan'] ?? $data['order_status'] ?? '');
+        if (in_array($pesanan->status_pesanan, [Pesanan::STATUS_SELESAI, Pesanan::STATUS_DIBATALKAN])) {
+            throw ValidationException::withMessages([
+                'status_pesanan' => ["Pesanan yang sudah berstatus {$pesanan->status_pesanan} tidak dapat diubah lagi."],
+            ]);
+        }
+
+        $status = str_replace(' ', '_', strtoupper(trim($data['status_pesanan'] ?? $data['order_status'] ?? '')));
 
         if ($status === 'DIBATALKAN' || $status === 'CANCELLED') {
             return $this->cancelOrder($pesanan, $data['cancellation_reason'] ?? 'Dibatalkan oleh pembudidaya');
@@ -128,7 +150,7 @@ class OrderService
             ]);
         }
 
-        return DB::transaction(function () use ($pesanan) {
+        return DB::transaction(function () use ($pesanan, $reason) {
             // Kembalikan stok
             foreach ($pesanan->detailPesanan as $item) {
                 Stok::where('id_produk', $item->id_produk)->increment('jumlah_stok', $item->jumlah);
@@ -141,6 +163,24 @@ class OrderService
             if ($pesanan->pembayaran) {
                 $pesanan->pembayaran->update([
                     'status_pembayaran' => Pembayaran::STATUS_DIBATALKAN,
+                ]);
+            }
+
+            // Kirim notifikasi pembatalan pesanan ke masing-masing pembudidaya terkait
+            $pesanan->loadMissing(['detailPesanan.produk', 'pembeli']);
+            $cultivatorIds = $pesanan->detailPesanan->pluck('produk.id_pembudidaya')->filter()->unique();
+            $nomorPesanan  = 'ORD-' . str_pad((string) $pesanan->id_pesanan, 3, '0', STR_PAD_LEFT);
+            $namaPembeli   = $pesanan->pembeli?->nama ?? 'Pembeli';
+            $alasanTeks    = $reason ? " Alasan: {$reason}." : '';
+
+            foreach ($cultivatorIds as $cId) {
+                Notifikasi::create([
+                    'id_pengguna'      => $cId,
+                    'id_pengelolaan'   => null,
+                    'jenis_notifikasi' => Notifikasi::JENIS_PESANAN_DIBATALKAN,
+                    'isi_notifikasi'   => "Pesanan {$nomorPesanan} dari {$namaPembeli} telah dibatalkan.{$alasanTeks}",
+                    'status_dibaca'    => false,
+                    'waktu_notifikasi' => Carbon::now(),
                 ]);
             }
 

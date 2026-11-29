@@ -2,14 +2,17 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 import joblib
+import json
+import math
+import numpy as np
 import pandas as pd
 import os
 import uvicorn
 
 app = FastAPI(
-    title="Selasi AI — Prediksi Panen",
-    description="API prediksi sisa hari panen selada hidroponik menggunakan Gradient Boosting Regressor",
-    version="1.0.0"
+    title="Selasi AI — Prediksi Panen & Pasar",
+    description="API prediksi sisa hari panen (Gradient Boosting) dan prediksi permintaan pasar (Linear Regression)",
+    version="1.1.0"
 )
 
 # Konfigurasi CORS lengkap
@@ -21,16 +24,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load model saat server start
-MODEL_PATH = os.path.join(os.path.dirname(__file__), "model_panen.pkl")
+# Load model panen saat server start
+BASE_DIR = os.path.dirname(__file__)
+MODEL_PATH = os.path.join(BASE_DIR, "model_panen.pkl")
 try:
     model = joblib.load(MODEL_PATH)
-    print("✅ Model berhasil dimuat:", MODEL_PATH)
+    print("✅ Model panen berhasil dimuat:", MODEL_PATH)
 except Exception as e:
-    print("❌ Gagal memuat model:", e)
+    print("❌ Gagal memuat model panen:", e)
     model = None
 
-# Schema input — sesuai fitur dataset training
+# Load model pasar & metadata evaluasi saat server start
+MODEL_PASAR_PATH = os.path.join(BASE_DIR, "model_pasar.pkl")
+EVAL_PASAR_PATH = os.path.join(BASE_DIR, "model_pasar_eval.json")
+try:
+    model_pasar = joblib.load(MODEL_PASAR_PATH)
+    print("✅ Model pasar berhasil dimuat:", MODEL_PASAR_PATH)
+except Exception as e:
+    print("❌ Gagal memuat model pasar:", e)
+    model_pasar = None
+
+eval_pasar = {}
+if os.path.exists(EVAL_PASAR_PATH):
+    try:
+        with open(EVAL_PASAR_PATH, "r", encoding="utf-8") as f:
+            eval_pasar = json.load(f)
+    except Exception as e:
+        print("⚠️ Gagal memuat metadata evaluasi pasar:", e)
+
+
+# Schema input — sesuai fitur dataset training panen
 class InputPrediksi(BaseModel):
     umur_tanaman_hari: int = Field(..., ge=21, le=55, description="Umur tanaman saat ini (hari ke-21 s/d 55)")
     jumlah_tanaman: int = Field(..., ge=1, le=500, description="Jumlah tanaman dalam batch")
@@ -66,11 +89,43 @@ class InputPrediksi(BaseModel):
         return v
 
 
+# Schema input — prediksi permintaan pasar (Linear Regression lag_1, lag_2, lag_3)
+class InputPrediksiPasar(BaseModel):
+    historis: list[float] = Field(
+        ...,
+        min_length=3,
+        description="Minimal 3 total penjualan bulanan (kg) berurutan kronologis (terlama ke terbaru)"
+    )
+    last_period: str | None = Field(
+        default=None,
+        description="Periode bulan terakhir format YYYY-MM, opsional"
+    )
+
+    @field_validator("historis")
+    @classmethod
+    def validasi_historis(cls, v: list[float]) -> list[float]:
+        for val in v:
+            if not math.isfinite(val) or val < 0:
+                raise ValueError("Semua nilai penjualan historis harus berupa angka >= 0.")
+        return v
+
+
+def tambah_bulan(periode_ym: str, offset: int) -> str | None:
+    try:
+        parts = periode_ym.strip().split("-")
+        tahun = int(parts[0])
+        bulan = int(parts[1])
+        total_bulan = (tahun * 12 + (bulan - 1)) + offset
+        return f"{total_bulan // 12:04d}-{(total_bulan % 12) + 1:02d}"
+    except Exception:
+        return None
+
+
 @app.get("/")
 def root():
     return {
         "status": "ok",
-        "message": "Selasi AI Prediksi Panen berjalan.",
+        "message": "Selasi AI Prediksi Panen & Pasar berjalan.",
         "docs": "/docs"
     }
 
@@ -79,7 +134,20 @@ def root():
 def health():
     return {
         "model_loaded": model is not None,
-        "model_path": MODEL_PATH
+        "model_path": MODEL_PATH,
+        "model_pasar_loaded": model_pasar is not None,
+        "model_pasar_path": MODEL_PASAR_PATH,
+    }
+
+
+@app.get("/predict-pasar/health")
+def health_pasar():
+    return {
+        "model_loaded": model_pasar is not None,
+        "model_path": MODEL_PASAR_PATH,
+        "algoritma": "Linear Regression",
+        "evaluasi": eval_pasar.get("evaluasi", {}),
+        "historis_bulanan": eval_pasar.get("historis_bulanan", []),
     }
 
 
@@ -124,6 +192,53 @@ def prediksi(data: InputPrediksi):
         "status_kesiapan":    status,
         "keterangan":         keterangan,
     }
+
+
+@app.post("/predict-pasar")
+def prediksi_pasar(data: InputPrediksiPasar):
+    if model_pasar is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Model prediksi pasar belum dimuat. Pastikan file model_pasar.pkl tersedia."
+        )
+
+    riwayat = [float(x) for x in data.historis]
+    hasil_prediksi = []
+
+    for i in range(3):
+        X_baru = pd.DataFrame([{
+            "lag_1": riwayat[-1],
+            "lag_2": riwayat[-2],
+            "lag_3": riwayat[-3],
+        }])
+        nilai = int(round(max(0.0, float(model_pasar.predict(X_baru)[0]))))
+        riwayat.append(nilai)
+
+        item = {
+            "horizon": i + 1,
+            "prediksi_penjualan_kg": nilai,
+        }
+        if data.last_period:
+            periode_pred = tambah_bulan(data.last_period, i + 1)
+            if periode_pred:
+                item["periode"] = periode_pred
+        hasil_prediksi.append(item)
+
+    return {
+        "prediksi": hasil_prediksi,
+        "algoritma": "Linear Regression",
+        "fitur": ["lag_1", "lag_2", "lag_3"],
+        "horizon_bulan": 3,
+        "satuan": "kg",
+        "evaluasi": eval_pasar.get("evaluasi", {}),
+        "last_data_date": data.last_period or eval_pasar.get("last_data_date"),
+        "training_info": {
+            "jumlah_transaksi": eval_pasar.get("jumlah_transaksi_training"),
+            "jumlah_bulan": eval_pasar.get("jumlah_bulan_training"),
+            "last_training_date": eval_pasar.get("last_data_date"),
+        },
+    }
+
 
 if __name__ == "__main__":
     uvicorn.run("main:app", host="0.0.0.0", port=8001, reload=True)
