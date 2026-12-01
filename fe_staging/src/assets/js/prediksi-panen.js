@@ -18,20 +18,13 @@ const el = (tag, text, cls) => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const MS_HARI = 86400000;
-const toDate = (s) => new Date(s + 'T00:00:00');
+const toDate = (s) => new Date(String(s).slice(0, 10) + 'T00:00:00');
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const iso = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); return iso(d); };
-const umurHari = (s) => Math.max(0, Math.floor((today() - toDate(s)) / MS_HARI));
+const umurHari = (s) => Math.max(0, Math.round((today() - toDate(s)) / MS_HARI));
 const fmtTanggal = (s) => toDate(s).toLocaleDateString('id-ID', { dateStyle: 'long' });
 const fmt1 = (n) => Number(n).toLocaleString('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-// ---------- Logout ----------
-function logout() {
-  localStorage.clear();
-  sessionStorage.clear();
-  location.href = '/index.html';
-}
 
 // ---------- Tampil section ----------
 function tampil(nama) {
@@ -43,9 +36,9 @@ function tampil(nama) {
 // ---------- Status CSS class ----------
 function statusClass(s) {
   const low = String(s).toLowerCase();
-  if (low.includes('siap') && !low.includes('belum')) return 'siap';
-  if (low.includes('segera')) return 'segera';
-  if (low.includes('mendekati')) return 'mendekati';
+  if (low.includes('mendekati')) return 'dekat';
+  if (low.includes('belum')) return 'belum';
+  if (low.includes('siap') || low.includes('segera')) return 'siap';
   return 'belum';
 }
 
@@ -70,7 +63,10 @@ function isBatchPendewasaan(b) {
   const umur = tanggal ? umurHari(tanggal) : 0;
 
   const faseArr = b.perpindahan_fase || b.fase || [];
-  const faseSorted = [...faseArr].sort((x, y) => (x.tanggal_mulai || '').localeCompare(y.tanggal_mulai || ''));
+  const faseSorted = [...faseArr].sort((x, y) =>
+    (x.tanggal_mulai || '').localeCompare(y.tanggal_mulai || '') ||
+    ((x.id_perpindahan || x.id || 0) - (y.id_perpindahan || y.id || 0))
+  );
   const faseTerakhir = faseSorted.length ? faseSorted[faseSorted.length - 1] : null;
 
   if (faseTerakhir) {
@@ -79,8 +75,8 @@ function isBatchPendewasaan(b) {
     if (idFase === ID_FASE_PENDEWASAAN || namaFase.includes(NAMA_FASE_PENDEWASAAN)) return true;
   }
 
-  // Cadangan: umur >= 21 hari dianggap dalam masa pendewasaan
-  return umur >= 21;
+  // Cadangan: umur >= 22 hari dianggap dalam masa pendewasaan
+  return umur >= 22;
 }
 
 // ---------- State ----------
@@ -184,12 +180,24 @@ async function pilih(id) {
     stEl.textContent = statusVal;
     stEl.className = 'pr-status ' + statusClass(statusVal);
 
-    // Rentang estimasi sisa hari
+    // Rentang estimasi sisa hari (berdasarkan residual kuantil q10/q90 model)
     const sisaHari = Number(prediksi.sisa_hari_panen ?? 0);
-    const totalUmur = Number(prediksi.estimasi_total_umur ?? 0);
-    const rentangLabel = sisaHari === 0
-      ? 'Tanaman sudah siap panen sekarang'
-      : sisaHari + ' hari lagi (estimasi total ' + totalUmur + ' hari)';
+    const batasBawah = prediksi.batas_bawah_hari !== undefined && prediksi.batas_bawah_hari !== null
+      ? Number(prediksi.batas_bawah_hari)
+      : null;
+    const batasAtas = prediksi.batas_atas_hari !== undefined && prediksi.batas_atas_hari !== null
+      ? Number(prediksi.batas_atas_hari)
+      : null;
+    let rentangLabel;
+    if (batasBawah !== null && batasAtas !== null) {
+      rentangLabel = batasBawah === 0 && batasAtas === 0
+        ? 'Siap panen sekarang'
+        : batasBawah + ' - ' + batasAtas + ' hari lagi';
+    } else {
+      rentangLabel = sisaHari === 0
+        ? 'Tanaman sudah siap panen sekarang'
+        : sisaHari + ' hari lagi';
+    }
     setText('r-rentang', rentangLabel);
 
     // Tanggal mulai & selesai panen
@@ -198,15 +206,12 @@ async function pilih(id) {
     setText('r-mulai', mulai ? fmtTanggal(mulai) : '-');
     setText('r-selesai', selesai ? fmtTanggal(selesai) : '-');
 
-    // Keterangan AI
-    setText('r-catatan', prediksi.keterangan || '-');
-
     // ── Data Pendukung (dari pencatatan batch yang dipilih) ──────────
     const tanggalTanam = dp.tanggal_tanam || (b.tanggal_tanam || b.seed_date || '');
     const umurAsli = dp.umur_tanaman_hari_asli ?? (tanggalTanam ? umurHari(tanggalTanam) : '-');
     setText('r-umur', umurAsli !== '-' ? umurAsli + ' hari' : '-');
 
-    setText('r-jumlah', dp.jumlah_tanaman ? dp.jumlah_tanaman + ' tanaman' : '-');
+    setText('r-jumlah', (dp.jumlah_tanaman_asli ?? dp.jumlah_tanaman) ? (dp.jumlah_tanaman_asli ?? dp.jumlah_tanaman) + ' tanaman' : '-');
 
     setText('r-ppm', dp.nilai_ppm ? dp.nilai_ppm + ' ppm' : '-');
 
@@ -282,7 +287,10 @@ $('btn-logout').addEventListener('click', logout);
         batches = rawBatches
           .map((b) => {
             const rawFase = b.perpindahan_fase || [];
-            const sortedFase = [...rawFase].sort((x, y) => (x.tanggal_mulai || '').localeCompare(y.tanggal_mulai || ''));
+            const sortedFase = [...rawFase].sort((x, y) =>
+              (x.tanggal_mulai || '').localeCompare(y.tanggal_mulai || '') ||
+              ((x.id_perpindahan || x.id || 0) - (y.id_perpindahan || y.id || 0))
+            );
             return {
               id_pengelolaan:    b.id_pengelolaan || b.id,
               kode_pengelolaan:  b.kode_pengelolaan || b.batch_code || '-',

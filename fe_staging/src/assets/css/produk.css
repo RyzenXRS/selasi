@@ -67,7 +67,32 @@
 .field select{appearance:none;cursor:pointer;padding-right:38px;background:#fff url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f5230' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'><path d='M6 9l6 6 6-6'/></svg>") no-repeat right 12px center/18px}
 
 /* Ringkasan jadwal di kartu produk */
-.jadwal-ringkas{margin:12px 0 0!important;font-size:.8rem!important;color:#5d7549!important}
+.jadwal-ringkas{margin:8px 0 0!important;font-size:.8rem!important;color:#5d7549!important}
+
+/* Link rating dan ulasan di kartu produk (posisi sejajar di bawah harga & stok, sama seperti katalog pembeli) */
+.rating-link{display:inline-flex;align-items:center;gap:6px;margin-top:8px;padding:0;border:0;background:transparent;font:inherit;font-size:.82rem;font-weight:600;color:#2f5230;cursor:pointer;text-decoration:none}
+.rating-link:hover{text-decoration:underline;text-underline-offset:3px}
+.rating-link:focus-visible{outline:3px solid #8fbf4d;outline-offset:2px;border-radius:6px}
+.rating-link svg{width:15px;height:15px;fill:#e0a100}
+
+/* Panel Rating dan Ulasan pembudidaya */
+.kembali{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 18px;margin-bottom:14px;border:2px solid #2f5230;border-radius:999px;background:#fff;color:#2f5230;font:inherit;font-weight:600;font-size:.88rem;cursor:pointer;transition:background .15s,color .15s,transform .12s var(--ease)}
+.kembali:hover{background:#2f5230;color:#ECF39E}
+.kembali:active{transform:scale(.96)}
+.ulasan-panel .ulasan-sub{margin:-8px 0 18px;font-size:.9rem}
+.bintang-tampil{display:inline-flex;gap:2px;color:#e0a100;vertical-align:middle}
+.bintang-tampil svg{width:18px;height:18px;fill:currentColor;display:block}
+.bintang-tampil .off{color:#d9e0bd}
+.rating-ringkas{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:16px 18px;border-radius:16px;background:#f7f9e4;border:1px solid #e3ebc6;margin-bottom:20px}
+.rating-angka{font-size:2.4rem;font-weight:700;line-height:1;color:#2f5230}
+.rating-ringkas small{display:block;margin-top:4px;color:#5d7549;font-size:.86rem}
+.ulasan-daftar-judul{margin:0 0 12px;font-size:1.05rem;color:#2f5230}
+.review-item{padding:14px 0;border-top:1px solid #eef3d8}
+.review-item:first-of-type{border-top:0;padding-top:0}
+.review-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+.review-nama{font-weight:600;color:#1f3a22}
+.review-tgl{font-size:.78rem;color:#6b7f55}
+.review-item p{margin:6px 0 0;color:#2f3d2a;font-size:.92rem;line-height:1.6;overflow-wrap:anywhere}
 
 /* Jadwal pengambilan di form: banyak tanggal, tiap tanggal banyak jam */
 .jd-judul{display:block;margin:0 0 4px;font-size:.84rem;font-weight:600;color:#2f5230}

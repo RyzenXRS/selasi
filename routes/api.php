@@ -59,6 +59,10 @@ Route::prefix('v1')->middleware(['auth:sanctum'])->group(function () {
     Route::post('/notifications/{id}/read', [\App\Http\Controllers\API\NotificationController::class, 'markAsRead']);
     Route::post('/notifications/read-all',  [\App\Http\Controllers\API\NotificationController::class, 'markAllAsRead']);
 
+    // ── Ulasan Produk (dibaca Pembeli & Pembudidaya) ──────────
+    Route::get('/products/{productId}/reviews', [\App\Http\Controllers\API\ReviewController::class, 'index']);
+    Route::get('/produk/{productId}/ulasan',    [\App\Http\Controllers\API\ReviewController::class, 'index']);
+
     // ============================================================
     // CULTIVATOR / PEMBUDIDAYA ROUTES
     // ============================================================
@@ -152,13 +156,11 @@ Route::prefix('v1')->middleware(['auth:sanctum'])->group(function () {
         Route::get('/pesanan/{id}',         [\App\Http\Controllers\API\OrderController::class, 'show']);
         Route::post('/pesanan/{id}/cancel', [\App\Http\Controllers\API\OrderController::class, 'cancel']);
 
-        // Ulasan Produk
-        Route::get('/products/{productId}/reviews',  [\App\Http\Controllers\API\ReviewController::class, 'index']);
+        // Ulasan Produk (aksi tulis khusus Pembeli)
         Route::post('/products/{productId}/reviews', [\App\Http\Controllers\API\ReviewController::class, 'store']);
         Route::put('/reviews/{id}',                  [\App\Http\Controllers\API\ReviewController::class, 'update']);
         Route::delete('/reviews/{id}',               [\App\Http\Controllers\API\ReviewController::class, 'destroy']);
 
-        Route::get('/produk/{productId}/ulasan',  [\App\Http\Controllers\API\ReviewController::class, 'index']);
         Route::post('/produk/{productId}/ulasan', [\App\Http\Controllers\API\ReviewController::class, 'store']);
         Route::put('/ulasan/{id}',                [\App\Http\Controllers\API\ReviewController::class, 'update']);
         Route::delete('/ulasan/{id}',             [\App\Http\Controllers\API\ReviewController::class, 'destroy']);

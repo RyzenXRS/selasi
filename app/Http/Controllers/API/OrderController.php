@@ -59,8 +59,12 @@ class OrderController extends Controller
         $order = Pesanan::where(function ($q) use ($userId) {
             $q->where('id_pembeli', $userId)
               ->orWhereHas('pembayaran', fn($sub) => $sub->where('id_pembudidaya', $userId))
-              ->orWhereHas('detailPesanan.produk', fn($sub) => $sub->where('id_pembudidaya', $userId));
+            ->orWhereHas('detailPesanan', fn($sub) => $sub
+                ->where('id_pembudidaya_snapshot', $userId)
+                ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)));
         })->with(['detailPesanan.produk', 'pembeli', 'pembayaran'])->findOrFail($id);
+
+        $order = $this->orderService->expireIfPastDeadline($order);
 
         return $this->successResponse(
             new OrderResource($order),
@@ -91,7 +95,9 @@ class OrderController extends Controller
     {
         $userId = $request->user()->id_pengguna;
 
-        $orders = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))
+        $orders = Pesanan::whereHas('detailPesanan', fn($q) => $q
+            ->where('id_pembudidaya_snapshot', $userId)
+            ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)))
             ->when($request->get('status'), fn($q, $s) => $q->where('status_pesanan', $s))
             ->with(['detailPesanan.produk', 'pembeli', 'pembayaran'])
             ->orderBy('id_pesanan', 'desc')
@@ -110,7 +116,10 @@ class OrderController extends Controller
     {
         $userId = $request->user()->id_pengguna;
 
-        $order = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))->findOrFail($id);
+        $order = Pesanan::whereHas('detailPesanan', fn($q) => $q
+            ->where('id_pembudidaya_snapshot', $userId)
+            ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)))
+            ->findOrFail($id);
 
         $updatedOrder = $this->orderService->updateOrderStatus($order, $request->validated());
 
@@ -127,7 +136,10 @@ class OrderController extends Controller
     {
         $userId = $request->user()->id_pengguna;
 
-        $order = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))->findOrFail($id);
+        $order = Pesanan::whereHas('detailPesanan', fn($q) => $q
+            ->where('id_pembudidaya_snapshot', $userId)
+            ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)))
+            ->findOrFail($id);
 
         if ($order->status_pesanan === Pesanan::STATUS_DIBATALKAN) {
             return $this->errorResponse('Pesanan yang sudah dibatalkan tidak dapat dikonfirmasi pembayarannya.', 422);

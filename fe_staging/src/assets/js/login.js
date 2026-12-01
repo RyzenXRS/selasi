@@ -39,12 +39,12 @@ async function post(path, body) {
   });
 
   // Teks peringatan PHP (misalnya "Deprecated: ...") kadang tercetak sebelum JSON.
-  // Ambil mulai dari tanda { pertama supaya tetap bisa dibaca.
+  // Cari blok JSON paling awal dengan regex supaya lebih handal dari indexOf.
   let data = {};
   try {
     const raw = await res.text();
-    const awal = raw.indexOf("{");
-    data = JSON.parse(awal >= 0 ? raw.slice(awal) : raw);
+    const cocok = raw.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+    data = JSON.parse(cocok ? cocok[0] : raw);
   } catch (err) {
     console.error("[API ERROR] Gagal parse JSON:", err);
   }
@@ -90,7 +90,24 @@ async function masuk(email, password, alertId) {
   const { ok, data } = await post(EP.login, { email, password });
   if (!ok) {
     console.warn("[LOGIN GAGAL]", data);
-    showAlert(alertId, "Email atau Password salah");
+    const errors = data?.errors ?? {};
+    const adaErrorEmail    = Array.isArray(errors.email)    && errors.email.length > 0;
+    const adaErrorPassword = Array.isArray(errors.password) && errors.password.length > 0;
+
+    let pesan;
+    if (adaErrorEmail && adaErrorPassword) {
+      // Kedua field salah (misal keduanya kosong saat submit)
+      pesan = "Email dan Password salah";
+    } else if (adaErrorPassword) {
+      // Email benar tapi password salah
+      pesan = errors.password[0]; // "Password yang diinputkan tidak sesuai."
+    } else if (adaErrorEmail) {
+      // Email belum terdaftar / tidak sesuai
+      pesan = errors.email[0]; // "Email belum terdaftar. Silakan registrasi terlebih dahulu."
+    } else {
+      pesan = data?.message ?? "Email atau Password salah";
+    }
+    showAlert(alertId, pesan);
     return false;
   }
 

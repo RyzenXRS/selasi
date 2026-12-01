@@ -18,13 +18,16 @@ class Produk extends Model
         'nama_produk',
         'deskripsi',
         'harga',
+        'satuan',
         'foto_produk',
         'status_produk',
+        'jadwal',
     ];
 
     protected $casts = [
-        'harga'        => 'float',
+        'harga'         => 'float',
         'status_produk' => 'boolean',
+        'jadwal'        => 'array',
     ];
 
     public function pembudidaya(): BelongsTo

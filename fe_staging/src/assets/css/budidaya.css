@@ -128,6 +128,21 @@ tbody tr:nth-child(n+8) { animation-delay: .33s; }
 .dasar li:nth-child(2) { animation-delay: .08s; }
 .dasar li:nth-child(3) { animation-delay: .16s; }
 
+/* ---------- Timeline Riwayat perpindahan fase ---------- */
+@keyframes bd-pulse{0%,100%{box-shadow:0 0 0 0 rgba(79,119,45,.45)}50%{box-shadow:0 0 0 6px rgba(79,119,45,0)}}
+.dt-line{list-style:none;margin:0;padding:6px 2px 0}
+.dt-line li{position:relative;padding:0 0 22px 28px;animation:bd-naik .45s ease both}
+.dt-line li:nth-child(2){animation-delay:.1s}
+.dt-line li:nth-child(3){animation-delay:.2s}
+.dt-line li:last-child{padding-bottom:0}
+.dt-line li::before{content:"";position:absolute;left:0;top:5px;width:11px;height:11px;box-sizing:border-box;border-radius:50%;background:#4F772D}
+.dt-line li.now::before{background:#fff;border:2px solid #4F772D;animation:bd-pulse 1.8s ease-in-out infinite}
+.dt-line li:not(:last-child)::after{content:"";position:absolute;left:5px;top:20px;bottom:-2px;width:1px;background:#cfdca6}
+.dt-line .t{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.dt-line .t b{font-size:1rem;font-weight:600;color:#14240f}
+.dt-line .t span{font-size:.86rem;font-weight:600;color:#4F772D}
+.dt-line p{margin:3px 0 0;font-size:.88rem;color:#6c7c5f}
+
 /* ---------- Kurangi gerakan ---------- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

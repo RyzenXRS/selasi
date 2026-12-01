@@ -27,12 +27,21 @@ app.add_middleware(
 # Load model panen saat server start
 BASE_DIR = os.path.dirname(__file__)
 MODEL_PATH = os.path.join(BASE_DIR, "model_panen.pkl")
+META_PATH = os.path.join(BASE_DIR, "metadata_model_panenselasI.json")
 try:
     model = joblib.load(MODEL_PATH)
     print("✅ Model panen berhasil dimuat:", MODEL_PATH)
 except Exception as e:
     print("❌ Gagal memuat model panen:", e)
     model = None
+
+meta_panen = {}
+if os.path.exists(META_PATH):
+    try:
+        with open(META_PATH, "r", encoding="utf-8") as f:
+            meta_panen = json.load(f)
+    except Exception as e:
+        print("⚠️ Gagal memuat metadata model panen:", e)
 
 # Load model pasar & metadata evaluasi saat server start
 MODEL_PASAR_PATH = os.path.join(BASE_DIR, "model_pasar.pkl")
@@ -171,26 +180,45 @@ def prediksi(data: InputPrediksi):
         "kondisi_cuaca":      data.kondisi_cuaca,
     }])
 
-    sisa_hari = float(model.predict(df)[0])
-    sisa_hari = max(0, round(sisa_hari))
+    pred_raw = float(model.predict(df)[0])
+    sisa_hari = max(0, int(round(pred_raw)))
     estimasi_total = data.umur_tanaman_hari + sisa_hari
 
-    if estimasi_total < 45:
-        status = "Belum Siap"
-        keterangan = f"Tanaman diperkirakan siap panen dalam {sisa_hari} hari lagi (estimasi umur total ~{estimasi_total} hari, rentang ideal 45-55 hari)."
-    elif estimasi_total <= 55:
+    kuantil = meta_panen.get("residual_kuantil", {})
+    q10 = float(kuantil.get("q10", -2.0))
+    q90 = float(kuantil.get("q90", 2.0))
+    batas_bawah = max(0, int(round(pred_raw + q10)))
+    batas_atas = max(batas_bawah, int(round(pred_raw + q90)))
+    rentang_estimasi = f"{batas_bawah} - {batas_atas} hari" if batas_bawah != batas_atas else f"{batas_bawah} hari"
+
+    if sisa_hari <= 2 or batas_bawah == 0:
         status = "Siap Panen"
-        keterangan = f"Tanaman diperkirakan siap panen dalam {sisa_hari} hari lagi (estimasi umur total ~{estimasi_total} hari — dalam rentang ideal 45-55 hari)."
+        keterangan = (
+            f"Tanaman siap dipanen sekarang (estimasi sisa {sisa_hari} hari, "
+            f"rentang {rentang_estimasi}, perkiraan umur total ~{estimasi_total} hari)."
+        )
+    elif sisa_hari <= 7:
+        status = "Mendekati Siap Panen"
+        keterangan = (
+            f"Tanaman mendekati masa panen dalam ~{sisa_hari} hari lagi "
+            f"(rentang estimasi {rentang_estimasi}, perkiraan umur total ~{estimasi_total} hari)."
+        )
     else:
-        status = "Segera Panen"
-        keterangan = f"Tanaman sudah melewati batas ideal. Estimasi umur total ~{estimasi_total} hari. Segera lakukan panen."
+        status = "Belum Siap"
+        keterangan = (
+            f"Tanaman diperkirakan siap panen dalam ~{sisa_hari} hari lagi "
+            f"(rentang estimasi {rentang_estimasi}, perkiraan umur total ~{estimasi_total} hari)."
+        )
 
     return {
-        "sisa_hari_panen":    sisa_hari,
+        "sisa_hari_panen":     sisa_hari,
+        "prediksi_raw":        round(pred_raw, 4),
+        "batas_bawah_hari":    batas_bawah,
+        "batas_atas_hari":     batas_atas,
         "estimasi_total_umur": estimasi_total,
-        "rentang_panen":      "45 - 55 hari",
-        "status_kesiapan":    status,
-        "keterangan":         keterangan,
+        "rentang_panen":       rentang_estimasi,
+        "status_kesiapan":     status,
+        "keterangan":          keterangan,
     }
 
 

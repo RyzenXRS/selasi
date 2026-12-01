@@ -13,6 +13,8 @@ class Ulasan extends Model
 
     protected $fillable = [
         'id_produk',
+        'nama_produk_snapshot',
+        'foto_produk_snapshot',
         'id_pembeli',
         'id_pesanan',
         'rating',

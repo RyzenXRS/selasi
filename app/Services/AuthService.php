@@ -40,9 +40,15 @@ class AuthService
     {
         $pengguna = Pengguna::where('email', $credentials['email'])->first();
 
-        if (!$pengguna || !Hash::check($credentials['password'], $pengguna->password_hash)) {
+        if (!$pengguna) {
             throw ValidationException::withMessages([
-                'email' => ['Kredensial yang diberikan tidak cocok dengan catatan kami.'],
+                'email' => ['Email belum terdaftar. Silakan registrasi terlebih dahulu.'],
+            ]);
+        }
+
+        if (!Hash::check($credentials['password'], $pengguna->password_hash)) {
+            throw ValidationException::withMessages([
+                'password' => ['Password yang diinputkan tidak sesuai.'],
             ]);
         }
 
@@ -65,6 +71,10 @@ class AuthService
 
         if (isset($data['nama']) || isset($data['name'])) {
             $payload['nama'] = $data['nama'] ?? $data['name'];
+        }
+
+        if (isset($data['email']) && $data['email'] !== '') {
+            $payload['email'] = $data['email'];
         }
 
         if (isset($data['no_telepon']) || isset($data['phone'])) {

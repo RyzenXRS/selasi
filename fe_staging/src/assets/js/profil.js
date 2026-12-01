@@ -7,6 +7,24 @@ const MSG_LENGKAP = "Data perlu dilengkapi";
 let profile = null;      // data akun yang sedang tampil
 let selectedFile = null; // foto baru yang dipilih (kalau ada)
 
+const kurangiGerak = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+function ganti(dariId, keId) {
+  const dari = $(dariId), ke = $(keId);
+  if (!dari || !ke) return;
+  const tampil = () => {
+    dari.hidden = true;
+    dari.classList.remove("swap-out");
+    ke.hidden = false;
+    if (!kurangiGerak) {
+      ke.classList.add("swap-in");
+      ke.addEventListener("animationend", () => ke.classList.remove("swap-in"), { once: true });
+    }
+  };
+  if (dari.hidden || kurangiGerak) return tampil();
+  dari.classList.add("swap-out");
+  setTimeout(tampil, 180);
+}
+
 function showAlert(id, message) {
   const el = $(id);
   el.textContent = message;
@@ -127,6 +145,9 @@ async function saveProfile(values, file) {
 
 // ---------- Tampilan: lihat data (UC4) ----------
 function renderView() {
+  const loadingEl = $("loading");
+  if (loadingEl) loadingEl.hidden = true;
+
   renderAvatar($("v-avatar"), profile.nama, fotoUrl(profile.foto_profil));
   $("v-nama").textContent = profile.nama || "-";
   $("v-role").textContent = roleLabel(profile.role);
@@ -136,13 +157,13 @@ function renderView() {
   $("d-telp").textContent = profile.no_telepon || "-";
   $("d-role").textContent = roleLabel(profile.role);
 
-  $("user-email").textContent = profile.email || "";
+  if ($("user-email")) $("user-email").textContent = profile.email || "";
 }
 
 function showView() {
-  $("edit").hidden = true;
-  $("view").hidden = false;
   renderView();
+  if (!$("edit").hidden) ganti("edit", "view");
+  else $("view").hidden = false;
 }
 
 // ---------- Tampilan: ubah data (UC05) ----------
@@ -159,9 +180,8 @@ function showEdit() {
   $("role").value = roleLabel(profile.role);
   renderAvatar($("e-avatar"), profile.nama, fotoUrl(profile.foto_profil));
 
-  $("view").hidden = true;
-  $("edit").hidden = false;
-  $("nama").focus();
+  ganti("view", "edit");
+  setTimeout(() => $("nama").focus(), kurangiGerak ? 0 : 200);
 }
 
 $("btn-edit").addEventListener("click", showEdit);
@@ -182,6 +202,8 @@ $("foto").addEventListener("change", (e) => {
 
   selectedFile = file;
   renderAvatar($("e-avatar"), $("nama").value, URL.createObjectURL(file));
+  const av = $("e-avatar");
+  av.classList.remove("baru"); void av.offsetWidth; av.classList.add("baru");
 });
 
 // Simpan perubahan
@@ -223,6 +245,7 @@ $("edit").addEventListener("submit", async (e) => {
         u.foto_profil = profile.foto_profil;
       }
       localStorage.setItem("user", JSON.stringify(u));
+      if (typeof window.refreshSidebarUser === "function") window.refreshSidebarUser();
     } catch (_) {}
 
     showView();
@@ -240,13 +263,14 @@ $("edit").addEventListener("submit", async (e) => {
 (async function init() {
   try {
     const u = JSON.parse(localStorage.getItem("user") || "{}");
-    $("user-email").textContent = u.email || "";
+    if ($("user-email")) $("user-email").textContent = u.email || "";
   } catch (_) {}
 
   try {
     profile = await fetchProfile();
     if (profile) showView();
   } catch (err) {
+    if ($("loading")) $("loading").hidden = true;
     showAlert("alert", "Data akun belum bisa dimuat. Coba muat ulang halaman.");
   }
 })();

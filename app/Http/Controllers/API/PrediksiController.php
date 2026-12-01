@@ -34,12 +34,14 @@ class PrediksiController extends Controller
         // ── Verifikasi batch sudah masuk fase Pendewasaan ──────────────────
         $sudahPendewasaan = $batch->perpindahanFase->contains(function ($pf) {
             $namaFase = strtolower((string) ($pf->fase?->nama_fase ?? ''));
-            return str_contains($namaFase, 'pendewasaan') || str_contains($namaFase, 'dewasa');
+            return (int) $pf->id_fase === 3
+                || str_contains($namaFase, 'pendewasaan')
+                || str_contains($namaFase, 'dewasa');
         });
 
-        // Juga boleh jika umur tanaman >= 21 hari (cadangan jika fase belum diatur)
-        $umurHari = (int) Carbon::parse($batch->tanggal_tanam)->diffInDays(Carbon::now());
-        if (!$sudahPendewasaan && $umurHari < 21) {
+        // Juga boleh jika umur tanaman >= 22 hari (fase Pendewasaan, cadangan jika fase belum diatur)
+        $umurHari = max(0, (int) Carbon::parse($batch->tanggal_tanam)->startOfDay()->diffInDays(Carbon::today(), false));
+        if (!$sudahPendewasaan && $umurHari < 22) {
             return $this->errorResponse(
                 'Batch ini belum memasuki fase Pendewasaan. Prediksi AI hanya tersedia untuk batch yang sudah dalam fase pendewasaan.',
                 422
@@ -78,25 +80,30 @@ class PrediksiController extends Controller
             );
         }
 
-        $aiData = $aiResponse->json();
-        $sisaHari     = (int) ($aiData['sisa_hari_panen'] ?? 0);
-        $totalUmur    = (int) ($aiData['estimasi_total_umur'] ?? ($umurHari + $sisaHari));
-        $statusAi     = (string) ($aiData['status_kesiapan'] ?? 'Belum Siap');
-        $keterangan   = (string) ($aiData['keterangan'] ?? '');
+        $aiData      = $aiResponse->json();
+        $sisaHari    = max(0, (int) ($aiData['sisa_hari_panen'] ?? 0));
+        $batasBawah  = max(0, (int) ($aiData['batas_bawah_hari'] ?? max(0, $sisaHari - 2)));
+        $batasAtas   = max($batasBawah, (int) ($aiData['batas_atas_hari'] ?? ($sisaHari + 2)));
+        $totalUmur   = (int) ($aiData['estimasi_total_umur'] ?? ($umurHari + $sisaHari));
+        $statusAi    = (string) ($aiData['status_kesiapan'] ?? 'Belum Siap');
+        $keterangan  = (string) ($aiData['keterangan'] ?? '');
 
-        // Map status AI ke konstanta model
-        $statusMap = [
-            'Siap Panen'  => PrediksiPanen::STATUS_SIAP,
-            'Segera Panen' => PrediksiPanen::STATUS_SIAP,
-            'Belum Siap'  => PrediksiPanen::STATUS_BELUM_SIAP,
-        ];
-        $statusKesiapan = $statusMap[$statusAi] ?? PrediksiPanen::STATUS_BELUM_SIAP;
-        if (str_contains(strtolower($statusAi), 'mendekati') || ($sisaHari > 0 && $sisaHari <= 7)) {
+        // Map status AI ke konstanta model secara konsisten
+        $statusLower = strtolower($statusAi);
+        if (str_contains($statusLower, 'mendekati')) {
             $statusKesiapan = PrediksiPanen::STATUS_MENDEKATI_SIAP;
+        } elseif ((str_contains($statusLower, 'siap') && !str_contains($statusLower, 'belum')) || str_contains($statusLower, 'segera')) {
+            $statusKesiapan = PrediksiPanen::STATUS_SIAP;
+        } elseif ($sisaHari <= 2 || $batasBawah === 0) {
+            $statusKesiapan = PrediksiPanen::STATUS_SIAP;
+        } elseif ($sisaHari <= 7) {
+            $statusKesiapan = PrediksiPanen::STATUS_MENDEKATI_SIAP;
+        } else {
+            $statusKesiapan = PrediksiPanen::STATUS_BELUM_SIAP;
         }
 
-        $mulai   = Carbon::now()->addDays(max(0, $sisaHari))->toDateString();
-        $selesai = Carbon::now()->addDays(max(0, $sisaHari) + 3)->toDateString();
+        $mulai   = Carbon::today()->addDays($batasBawah)->toDateString();
+        $selesai = Carbon::today()->addDays($batasAtas)->toDateString();
 
         // ── Simpan / perbarui hasil prediksi ──────────────────────────────
         // Hapus prediksi lama lalu buat baru (tabel tidak punya updated_at)
@@ -113,8 +120,10 @@ class PrediksiController extends Controller
         return $this->successResponse([
             'prediksi' => [
                 'sisa_hari_panen'           => $sisaHari,
+                'batas_bawah_hari'          => $batasBawah,
+                'batas_atas_hari'           => $batasAtas,
                 'estimasi_total_umur'       => $totalUmur,
-                'rentang_panen'             => $aiData['rentang_panen'] ?? '45 - 55 hari',
+                'rentang_panen'             => $aiData['rentang_panen'] ?? ($batasBawah . ' - ' . $batasAtas . ' hari'),
                 'status_kesiapan'           => $statusAi,
                 'status_kesiapan_kode'      => $statusKesiapan,
                 'keterangan'                => $keterangan,
@@ -138,26 +147,34 @@ class PrediksiController extends Controller
         $kondisiInstalasi  = (string) ($batch->kondisi_instalasi ?? '');
         $kondisiAirNutrisi = (string) ($batch->kondisi_air_nutrisi ?? '');
 
-        // ── PPM: ekstrak angka dari teks kondisi_air_nutrisi ───────────────
+        // ── PPM: ekstrak angka (atau rata-rata rentang) dari kondisi_air_nutrisi ─
         $nilaiPpm = 700;
-        if (preg_match('/(\d{3,4})\s*(?:ppm)?(?:\s*[-–]\s*\d{3,4})?\s*(?:ppm)?/i', $kondisiAirNutrisi, $m)) {
-            $nilaiPpm = (int) $m[1];
+        if (preg_match('/(\d{1,2}[.,]\d{3}|\d{3,4})\s*(?:ppm)?\s*(?:-|–|—|s\/d|sd|sampai)\s*(\d{1,2}[.,]\d{3}|\d{3,4})\s*(?:ppm)?/i', $kondisiAirNutrisi, $mr)) {
+            $a = (int) str_replace(['.', ','], '', $mr[1]);
+            $b = (int) str_replace(['.', ','], '', $mr[2]);
+            $nilaiPpm = (int) round(($a + $b) / 2);
+        } elseif (preg_match('/(\d{1,2}[.,]\d{3}|\d{3,4})\s*(?:ppm)?/i', $kondisiAirNutrisi, $m)) {
+            $nilaiPpm = (int) str_replace(['.', ','], '', $m[1]);
         }
         $nilaiPpm = max(200, min(1500, $nilaiPpm));
 
-        // ── Suhu: ekstrak dari kondisi_lingkungan (inputan pembudidaya) ────
+        // ── Suhu: ekstrak dari kondisi_lingkungan (dengan atau tanpa °C) ───
         $suhu = 28.0;
-        if (preg_match('/suhu\s*[:=]?\s*([\d]+(?:[.,]\d+)?)\s*°?\s*C/i', $kondisiLingkungan, $ms)) {
+        $lingTanpaMetrikLain = preg_replace('/(?:kelembaban|kelembapan|rh|dli)\s*[:=]?\s*[\d.,]+\s*%?/i', '', $kondisiLingkungan) ?? $kondisiLingkungan;
+        if (preg_match('/suhu\s*[:=]?\s*([\d]+(?:[.,]\d+)?)\s*(?:°\s*C|C)?/i', $kondisiLingkungan, $ms)) {
             $suhu = (float) str_replace(',', '.', $ms[1]);
-        } elseif (preg_match('/([\d]+(?:[.,]\d+)?)\s*°?\s*C/i', $kondisiLingkungan, $ms)) {
+        } elseif (preg_match('/([\d]+(?:[.,]\d+)?)\s*°\s*C/i', $kondisiLingkungan, $ms)) {
             $suhu = (float) str_replace(',', '.', $ms[1]);
+        } elseif (preg_match('/([\d]+(?:[.,]\d+)?)\s*C\b/i', $kondisiLingkungan, $ms)) {
+            $suhu = (float) str_replace(',', '.', $ms[1]);
+        } elseif (preg_match('/\b(1[5-9]|[23]\d|40)(?:[.,]\d+)?\b(?!\s*%)/', $lingTanpaMetrikLain, $ms)) {
+            $suhu = (float) str_replace(',', '.', $ms[0]);
         }
         $suhu = max(15.0, min(40.0, $suhu));
 
         // ── Kondisi cuaca: ekstrak dari kondisi_lingkungan (inputan pembudidaya) ─
-        $kondisiCuaca = 'cerah';
         $ling = strtolower($kondisiLingkungan);
-        if (str_contains($ling, 'hujan')) {
+        if (str_contains($ling, 'hujan') || str_contains($ling, 'gerimis') || str_contains($ling, 'badai')) {
             $kondisiCuaca = 'hujan';
         } elseif (str_contains($ling, 'mendung')) {
             $kondisiCuaca = 'mendung';
@@ -171,11 +188,11 @@ class PrediksiController extends Controller
         $tanamanLower = strtolower($kondisiTanamanRaw);
         if (str_contains($tanamanLower, 'kuning') || str_contains($tanamanLower, 'menguning')) {
             $kondisiTanaman = 'daun_menguning';
-        } elseif (str_contains($tanamanLower, 'lambat')) {
+        } elseif (str_contains($tanamanLower, 'lambat') || str_contains($tanamanLower, 'terhambat') || str_contains($tanamanLower, 'kerdil')) {
             $kondisiTanaman = 'pertumbuhan_lambat';
         } elseif (str_contains($tanamanLower, 'layu')) {
             $kondisiTanaman = 'layu';
-        } elseif (str_contains($tanamanLower, 'kutilang')) {
+        } elseif (str_contains($tanamanLower, 'kutilang') || str_contains($tanamanLower, 'etiolasi')) {
             $kondisiTanaman = 'kutilang';
         } else {
             $kondisiTanaman = 'sehat';
@@ -183,9 +200,9 @@ class PrediksiController extends Controller
 
         // ── Kondisi instalasi: normalisasi ke enum model ───────────────────
         $instalLower = strtolower($kondisiInstalasi);
-        if (str_contains($instalLower, 'rusak') || str_contains($instalLower, 'bocor')) {
+        if (str_contains($instalLower, 'rusak') || str_contains($instalLower, 'bocor') || str_contains($instalLower, 'patah') || str_contains($instalLower, 'mati')) {
             $kondisiInstalasiNorm = 'rusak';
-        } elseif (str_contains($instalLower, 'terganggu') || str_contains($instalLower, 'gangguan') || str_contains($instalLower, 'tersumbat')) {
+        } elseif (str_contains($instalLower, 'terganggu') || str_contains($instalLower, 'gangguan') || str_contains($instalLower, 'tersumbat') || str_contains($instalLower, 'mampet')) {
             $kondisiInstalasiNorm = 'terganggu';
         } else {
             $kondisiInstalasiNorm = 'normal';
@@ -195,25 +212,30 @@ class PrediksiController extends Controller
         $nilaiPh = (float) ($batch->nilai_ph ?? 6.2);
         $nilaiPh = max(4.0, min(8.0, $nilaiPh));
 
-        // ── Umur tanaman (clamp sesuai range model) ───────────────────────
+        // ── Jumlah tanaman (clamp sesuai batas model 1..500) ───────────────
+        $jumlahAsli = (int) ($batch->jumlah_tanaman ?? 100);
+        $jumlahModel = max(1, min(500, $jumlahAsli));
+
+        // ── Umur tanaman (clamp sesuai range model 21..55) ─────────────────
         $umurModel = max(21, min(55, $umurHari));
 
         return [
-            'umur_tanaman_hari'      => $umurModel,
-            'umur_tanaman_hari_asli' => $umurHari,
-            'jumlah_tanaman'         => (int) ($batch->jumlah_tanaman ?? 100),
-            'nilai_ppm'              => $nilaiPpm,
-            'nilai_ph'               => $nilaiPh,
-            'suhu'                   => $suhu,
-            'kondisi_tanaman'        => $kondisiTanaman,
-            'kondisi_tanaman_asli'   => $kondisiTanamanRaw,
-            'kondisi_instalasi'      => $kondisiInstalasiNorm,
-            'kondisi_instalasi_asli' => $kondisiInstalasi,
-            'kondisi_cuaca'          => $kondisiCuaca,
-            'kondisi_lingkungan_asli' => $kondisiLingkungan,
+            'umur_tanaman_hari'        => $umurModel,
+            'umur_tanaman_hari_asli'   => $umurHari,
+            'jumlah_tanaman'           => $jumlahModel,
+            'jumlah_tanaman_asli'      => $jumlahAsli,
+            'nilai_ppm'                => $nilaiPpm,
+            'nilai_ph'                 => $nilaiPh,
+            'suhu'                     => $suhu,
+            'kondisi_tanaman'          => $kondisiTanaman,
+            'kondisi_tanaman_asli'     => $kondisiTanamanRaw,
+            'kondisi_instalasi'        => $kondisiInstalasiNorm,
+            'kondisi_instalasi_asli'   => $kondisiInstalasi,
+            'kondisi_cuaca'            => $kondisiCuaca,
+            'kondisi_lingkungan_asli'  => $kondisiLingkungan,
             'kondisi_air_nutrisi_asli' => $kondisiAirNutrisi,
-            'kode_pengelolaan'       => $batch->kode_pengelolaan,
-            'tanggal_tanam'          => $batch->tanggal_tanam?->format('Y-m-d'),
+            'kode_pengelolaan'         => $batch->kode_pengelolaan,
+            'tanggal_tanam'            => $batch->tanggal_tanam?->format('Y-m-d'),
         ];
     }
 
@@ -432,11 +454,14 @@ class PrediksiController extends Controller
     {
         $query = DB::table('detail_pesanan')
             ->join('pesanan', 'detail_pesanan.id_pesanan', '=', 'pesanan.id_pesanan')
-            ->join('produk', 'detail_pesanan.id_produk', '=', 'produk.id_produk')
+            ->leftJoin('produk', 'detail_pesanan.id_produk', '=', 'produk.id_produk')
             ->where('pesanan.status_pesanan', Pesanan::STATUS_SELESAI);
 
         if ($userId !== null) {
-            $query->where('produk.id_pembudidaya', $userId);
+            $query->where(function ($q) use ($userId) {
+                $q->where('detail_pesanan.id_pembudidaya_snapshot', $userId)
+                    ->orWhere('produk.id_pembudidaya', $userId);
+            });
         }
 
         return $query

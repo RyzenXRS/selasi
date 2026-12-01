@@ -12,7 +12,9 @@
 </head>
 
 <body>
-  <nav class="nav" aria-label="Menu utama">
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <nav class="nav" id="top-nav" aria-label="Menu utama">
     <a class="logo" href="#beranda" aria-label="SelaSI, halaman utama">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"
         stroke-linejoin="round" aria-hidden="true">
@@ -33,6 +35,16 @@
   </nav>
 
   <header class="hero" id="beranda">
+    <div class="hero-fx" aria-hidden="true">
+      <span class="hero-orb ho1"></span>
+      <span class="hero-orb ho2"></span>
+      <span class="hero-bubble hb1"></span>
+      <span class="hero-bubble hb2"></span>
+      <span class="hero-bubble hb3"></span>
+      <span class="hero-leaf hl1"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 20C4 9 10 4 20 4c0 10-5 16-16 16z"/></svg></span>
+      <span class="hero-leaf hl2"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 20C4 9 10 4 20 4c0 10-5 16-16 16z"/></svg></span>
+      <span class="hero-leaf hl3"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 20C4 9 10 4 20 4c0 10-5 16-16 16z"/></svg></span>
+    </div>
 
     <div class="copy">
       <span class="eyebrow">🥬 Selada hidroponik Jember</span>
@@ -180,6 +192,32 @@
   <!-- config.js hanya dibaca untuk API_BASE_URL (alamat BE). Tidak ada yang diubah di file itu. -->
   <script src="assets/js/config.js"></script>
   <script>
+    // Indikator progress scroll & bayangan navbar
+    (function () {
+      var bar = document.getElementById("scroll-progress");
+      var nav = document.getElementById("top-nav");
+      var hero = document.getElementById("beranda");
+      var fx = hero ? hero.querySelector(".hero-fx") : null;
+      var ticking = false;
+
+      function updateScroll() {
+        ticking = false;
+        var y = window.scrollY || window.pageYOffset || 0;
+        var max = document.documentElement.scrollHeight - window.innerHeight;
+        if (bar && max > 0) bar.style.transform = "scaleX(" + Math.min(1, Math.max(0, y / max)) + ")";
+        if (nav) nav.classList.toggle("scrolled", y > 16);
+        if (fx && y < 900) fx.style.transform = "translate3d(0," + (y * 0.14).toFixed(1) + "px,0)";
+      }
+
+      window.addEventListener("scroll", function () {
+        if (!ticking) {
+          ticking = true;
+          window.requestAnimationFrame(updateScroll);
+        }
+      }, { passive: true });
+      updateScroll();
+    })();
+
     // Menu Login: tutup saat klik di luar atau tekan Esc
     document.addEventListener("click", function (e) {
       document.querySelectorAll("details.menu[open]").forEach(function (d) { if (!d.contains(e.target)) d.removeAttribute("open"); });

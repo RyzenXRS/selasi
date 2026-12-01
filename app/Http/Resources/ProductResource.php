@@ -24,6 +24,8 @@ class ProductResource extends JsonResource
             'description'     => $this->deskripsi,
             'harga'           => (float) $this->harga,
             'price'           => (float) $this->harga,
+            'satuan'          => $this->satuan ?: 'kg',
+            'unit'            => $this->satuan ?: 'kg',
             'foto_produk'     => $this->foto_produk ? (str_starts_with($this->foto_produk, 'http') ? $this->foto_produk : asset('storage/' . $this->foto_produk)) : null,
             'image'           => $this->foto_produk ? (str_starts_with($this->foto_produk, 'http') ? $this->foto_produk : asset('storage/' . $this->foto_produk)) : null,
             'status_produk'   => (bool) $this->status_produk,
@@ -32,6 +34,9 @@ class ProductResource extends JsonResource
             'stock'           => (float) $stokVal,
             'rating_avg'      => $this->whenLoaded('ulasan', fn() => round((float) ($this->ulasan->avg('rating') ?: 0), 1)),
             'reviews_count'   => $this->whenCounted('ulasan'),
+            // Jadwal pengambilan (array [{ tanggal, jam[] }])
+            'jadwal_pengambilan' => $this->jadwal ?? [],
+            'jadwal'          => $this->jadwal ?? [],
         ];
     }
 }

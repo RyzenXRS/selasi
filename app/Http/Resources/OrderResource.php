@@ -11,6 +11,11 @@ class OrderResource extends JsonResource
     {
         $pembayaran = $this->whenLoaded('pembayaran');
         $itemPertama = $this->relationLoaded('detailPesanan') ? $this->detailPesanan->first() : null;
+        $namaProduk = $itemPertama?->produk?->nama_produk ?? $itemPertama?->nama_produk_snapshot ?? 'Selada Hijau Segar';
+        $fotoProduk = $itemPertama?->produk?->foto_produk ?? $itemPertama?->foto_produk_snapshot;
+        $fotoUrl = $fotoProduk
+            ? (str_starts_with($fotoProduk, 'http') ? $fotoProduk : asset('storage/' . $fotoProduk))
+            : null;
 
         return [
             'id_pesanan'        => $this->id_pesanan,
@@ -27,25 +32,30 @@ class OrderResource extends JsonResource
             'total_pembayaran'  => (float) $this->total_harga,
             'metode_pembayaran' => $this->metode_pembayaran,
             'payment_method'    => $this->metode_pembayaran,
-            'status_pesanan'    => $this->status_pesanan,
-            'order_status'      => $this->status_pesanan,
-            'status_pembayaran' => $pembayaran ? $pembayaran->status_pembayaran : 'Belum Dibayar',
-            'nama_produk'       => $itemPertama?->produk?->nama_produk ?? 'Selada Hijau Segar',
-            'jumlah_produk'     => $itemPertama ? (float) $itemPertama->jumlah : 1,
-            'harga_produk'      => $itemPertama ? (float) $itemPertama->harga_satuan : 15000,
-            'foto_produk'       => $itemPertama?->produk?->foto_produk ? asset('storage/' . $itemPertama->produk->foto_produk) : null,
-            'pembayaran'        => $pembayaran ? [
+            'status_pesanan'      => $this->status_pesanan,
+            'order_status'        => $this->status_pesanan,
+            'status_pembayaran'   => $pembayaran ? $pembayaran->status_pembayaran : 'Belum Dibayar',
+            'tanggal_pengambilan' => $this->tanggal_pengambilan?->format('Y-m-d'),
+            'jam_pengambilan'     => $this->jam_pengambilan,
+            'nama_produk'         => $namaProduk,
+            'jumlah_produk'       => $itemPertama ? (float) $itemPertama->jumlah : 1,
+            'harga_produk'        => $itemPertama ? (float) $itemPertama->harga_satuan : 15000,
+            'satuan'              => $itemPertama?->produk?->satuan ?: 'kg',
+            'foto_produk'         => $fotoUrl,
+            'pembayaran'          => $pembayaran ? [
                 'id_pembayaran'     => $pembayaran->id_pembayaran,
                 'status_pembayaran' => $pembayaran->status_pembayaran,
                 'order_id_gateway'  => $pembayaran->order_id_gateway,
                 'snap_token'        => $pembayaran->snap_token,
                 'redirect_url'      => $pembayaran->redirect_url,
+                'waktu_kadaluarsa'  => $pembayaran->waktu_kadaluarsa?->toIso8601String(),
                 'waktu_pembayaran'  => $pembayaran->waktu_pembayaran?->toIso8601String(),
             ] : null,
-            'payment'           => $pembayaran ? [
+            'payment'             => $pembayaran ? [
                 'status'            => $pembayaran->status_pembayaran,
                 'snap_token'        => $pembayaran->snap_token,
                 'redirect_url'      => $pembayaran->redirect_url,
+                'expires_at'        => $pembayaran->waktu_kadaluarsa?->toIso8601String(),
                 'paid_at'           => $pembayaran->waktu_pembayaran?->toIso8601String(),
             ] : null,
             'detail_pesanan'    => OrderItemResource::collection($this->whenLoaded('detailPesanan')),

@@ -78,50 +78,12 @@ const fmtHarga = (n, satuan) => "Rp " + Number(n).toLocaleString("id-ID", { maxi
 const jamHHMM = (v) => String(v || "").slice(0, 5); // BE kadang mengirim "HH:MM:SS"; input jam memakai "HH:MM"
 const tanggalYMD = (v) => String(v || "").slice(0, 10);
 
-// ---------- Data Produk (Hanya jual Selada Hijau Segar, stok menyesuaikan panen/budidaya) ----------
+// ---------- Data Produk ----------
+// Tidak ada data contoh: daftar hanya berisi produk dari server, atau produk yang ditambahkan sendiri.
 const MOCK_KEY = "mock_produk";
-const fotoContoh = (warna) => "data:image/svg+xml;utf8," + encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300"><rect width="400" height="300" fill="#dde8b0"/><circle cx="200" cy="160" r="86" fill="${warna}"/><circle cx="200" cy="160" r="52" fill="#ecf39e" opacity=".7"/></svg>`);
-
-// Hitung stok siap jual yang otomatis menyesuaikan hasil panen atau batch siap panen
-function hitungStokDariPanenDanBudidaya() {
-  try {
-    const rawPanen = localStorage.getItem("mock_panen_v1");
-    const listPanen = rawPanen ? JSON.parse(rawPanen) : [];
-    const totalPanenKg = listPanen.reduce((tot, p) => tot + Number(p.berat_panen || 0), 0);
-
-    // Ambil data batch budidaya
-    const rawBudidaya = localStorage.getItem("mock_budidaya_v2");
-    const listBudidaya = rawBudidaya ? JSON.parse(rawBudidaya) : [];
-
-    // Hitung batch yang berada di fase Panen atau umur >= 45 hari (siap panen)
-    let estimasiPanenKg = 0;
-    listBudidaya.forEach((b) => {
-      const tanam = b.tanggal_tanam;
-      const umur = tanam ? Math.max(0, Math.floor((new Date() - new Date(tanam + "T00:00:00")) / 86400000)) : 0;
-      const faseTerakhir = b.fase && b.fase.length ? b.fase[b.fase.length - 1].id_fase : 1;
-      if ((faseTerakhir === 4 || umur >= 45) && !listPanen.some((p) => p.id_budidaya === b.id_budidaya)) {
-        estimasiPanenKg += Number(b.jumlah_tanaman || 100) * 0.2; // ~200g per tanaman
-      }
-    });
-
-    const totalStok = totalPanenKg + estimasiPanenKg;
-    return totalStok > 0 ? Number(totalStok.toFixed(2)) : 50.0;
-  } catch (_) {
-    return 50.0;
-  }
-}
-
-let produk = [{
-  id_produk: 1,
-  nama_produk: "Selada Hijau Segar",
-  deskripsi: "Selada hijau hidroponik super segar dipanen langsung dari Sepasang Petani Farm (Kebonsari, Sumbersari, Jember). Renyah, manis, bebas pestisida.",
-  stok: hitungStokDariPanenDanBudidaya(),
-  harga: 15000,
-  foto_produk: fotoContoh("#4F772D"),
-  satuan: "kg",
-  jadwal: [],
-}];
+const BE_AKTIF = typeof USE_MOCK !== "undefined" && !USE_MOCK && typeof apiFetch === "function";
+const PATH_PRODUK = (typeof ENDPOINTS !== "undefined" && ENDPOINTS.produk) || "/produk";
+let produk = [];
 
 function persist() {
   try {
@@ -142,10 +104,19 @@ function persist() {
 }
 
 async function loadProdukFromBackend() {
-  let stokTersedia = hitungStokDariPanenDanBudidaya();
+  let stokTersedia = 0; // dihitung dari data panen di server (kalau ada)
 
   if (typeof USE_MOCK !== "undefined" && !USE_MOCK && typeof apiFetch === "function") {
     try {
+      const user = JSON.parse(localStorage.getItem("user") || "{}");
+      const idPembudidaya = user.id_pengguna ?? user.id;
+      if (idPembudidaya == null) {
+        showAlert("alert", "Data akun tidak ditemukan. Silakan login ulang.");
+        produk = [];
+        showList();
+        return;
+      }
+
       // Ambil data budidaya & panen dari backend untuk sinkronisasi stok panen
       try {
         const resBudidaya = await apiFetch((typeof ENDPOINTS !== "undefined" ? ENDPOINTS.budidaya : "/pengelolaan") + "?per_page=100");
@@ -173,12 +144,15 @@ async function loadProdukFromBackend() {
         }
       } catch (_) {}
 
-      const res = await apiFetch((typeof ENDPOINTS !== "undefined" ? ENDPOINTS.produk : "/produk") + "?per_page=50");
+      const res = await apiFetch((typeof ENDPOINTS !== "undefined" ? ENDPOINTS.produk : "/produk") +
+        "?per_page=50&cultivator_id=" + encodeURIComponent(idPembudidaya) + "&_t=" + Date.now(), {
+        cache: "no-store",
+      });
       if (res && res.ok) {
         const json = await res.json();
         const items = Array.isArray(json.data) ? json.data : (json.data?.data || []);
 
-        if (items.length > 0) {
+        {
           produk = items.map((it) => {
             const nm = String(it.nama_produk || it.name || "");
             const selada = /selada hijau/i.test(nm);
@@ -189,8 +163,10 @@ async function loadProdukFromBackend() {
               deskripsi: it.deskripsi || it.description || (selada ? "Selada hijau hidroponik super segar dipanen langsung dari Sepasang Petani Farm (Kebonsari, Sumbersari, Jember)." : ""),
               stok: Number(it.jumlah_stok ?? it.stock ?? (selada ? stokTersedia : 0)),
               harga: Number(it.harga ?? it.price ?? 15000),
-              foto_produk: it.foto_produk || it.image || fotoContoh("#4F772D"),
+              foto_produk: it.foto_produk || it.image || "",
               satuan: bacaSatuan(it),
+              rating: it.rating ?? it.rata_rata_rating ?? it.average_rating ?? it.avg_rating ?? it.rating_avg ?? null,
+              jumlahUlasan: it.jumlah_ulasan ?? it.total_ulasan ?? it.reviews_count ?? it.total_reviews ?? 0,
               jadwal,
             };
             // Tanggal dan jam pengambilan paling awal dipakai sebagai field lama
@@ -208,17 +184,12 @@ async function loadProdukFromBackend() {
     }
   }
 
-  produk = [{
-    id_produk: 1,
-    nama_produk: "Selada Hijau Segar",
-    deskripsi: "Selada hijau hidroponik super segar dipanen langsung dari Sepasang Petani Farm (Kebonsari, Sumbersari, Jember). Renyah, manis, bebas pestisida.",
-    stok: stokTersedia,
-    harga: 15000,
-    foto_produk: fotoContoh("#4F772D"),
-    satuan: "kg",
-    jadwal: [],
-  }];
-  persist();
+  // Server tidak terhubung (atau mode FE saja): tanpa data contoh
+  if (BE_AKTIF) {
+    showAlert("alert", "Daftar produk belum bisa dimuat dari server. Coba muat ulang halaman.");
+  } else {
+    try { produk = JSON.parse(localStorage.getItem(MOCK_KEY) || "[]"); } catch (_) { produk = []; }
+  }
   showList();
 }
 
@@ -245,6 +216,7 @@ const LEAF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 function showList() {
   show("form", false);
+  show("ulasan-view", false);
   show("list-view");
   $("list-info").textContent = produk.length + " produk";
   show("empty", produk.length === 0);
@@ -270,6 +242,19 @@ function showList() {
     const meta = el("div", undefined, "meta");
     const sat = p.satuan || "kg";
     meta.append(el("span", fmtHarga(p.harga, sat), "harga"), el("span", "Stok " + fmtStok(p.stok, sat), "stok"));
+
+    // Rating & Ulasan di bawah harga dan stok (posisi sama seperti katalog pembeli)
+    const rl = el("button", undefined, "rating-link");
+    rl.type = "button";
+    const punyaUlasan = p.rating !== null && p.rating !== undefined && !isNaN(Number(p.rating)) && Number(p.jumlahUlasan ?? 0) > 0;
+    if (punyaUlasan) {
+      rl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6 6 20.9l1.3-6.7-5-4.7 6.8-.8z"/></svg>';
+      rl.append(Number(p.rating).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " (" + p.jumlahUlasan + " ulasan)");
+    } else {
+      rl.textContent = "Rating dan Ulasan";
+    }
+    rl.addEventListener("click", () => showUlasan(p));
+
     const nTgl = (p.jadwal || []).length;
     const ringkas = el("p", nTgl ? "Pengambilan: " + nTgl + " tanggal tersedia" : "Jadwal pengambilan belum diatur", "jadwal-ringkas");
 
@@ -284,11 +269,89 @@ function showList() {
     hapus.addEventListener("click", () => askHapus(p));
     aksi.append(edit, hapus);
 
-    isi.append(el("h3", p.nama_produk), el("p", p.deskripsi), meta, ringkas, aksi);
+    isi.append(el("h3", p.nama_produk), el("p", p.deskripsi), meta, rl, ringkas, aksi);
     card.append(foto, isi);
     grid.appendChild(card);
   });
 }
+
+// ---------- Lihat Rating dan Ulasan Produk (Pembudidaya) ----------
+const BINTANG_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6 6 20.9l1.3-6.7-5-4.7 6.8-.8z"/></svg>';
+function buatBintang(n) {
+  const w = el("span", undefined, "bintang-tampil");
+  w.setAttribute("role", "img");
+  w.setAttribute("aria-label", n + " dari 5");
+  const bulat = Math.round(n);
+  for (let i = 1; i <= 5; i++) {
+    const s = el("span");
+    s.innerHTML = BINTANG_SVG;
+    if (i > bulat) s.className = "off";
+    s.style.display = "inline-flex";
+    w.appendChild(s);
+  }
+  return w;
+}
+function fmtTanggalUlasan(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d) ? String(iso) : d.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
+}
+async function showUlasan(p) {
+  hideAlert("notice");
+  hideAlert("u-alert");
+  show("list-view", false);
+  show("form", false);
+  show("ulasan-view");
+  $("u-sub").textContent = p.nama_produk || "Produk";
+  $("u-rata").textContent = "-";
+  $("u-bintang").replaceChildren();
+  $("u-jumlah").textContent = "Memuat ulasan...";
+  $("u-daftar").replaceChildren();
+  show("u-kosong", false);
+
+  if (!BE_AKTIF || p.id_produk == null) {
+    $("u-jumlah").textContent = "0 ulasan";
+    show("u-kosong");
+    return;
+  }
+
+  try {
+    const res = await apiFetch(PATH_PRODUK + "/" + encodeURIComponent(p.id_produk) + "/ulasan");
+    if (!res) return;
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const j = await res.json();
+    const d = j.data ?? j;
+    const arr = Array.isArray(d) ? d : d.reviews ?? d.ulasan ?? (Array.isArray(d.data) ? d.data : null) ?? d.items ?? [];
+    const ulasan = arr.map((r) => ({
+      nama: r.nama_pembeli ?? r.pembeli?.nama ?? r.pembeli?.name ?? r.user?.nama ?? r.user?.name ?? r.buyer?.nama ?? "Pembeli",
+      rating: Number(r.rating ?? r.bintang ?? 0),
+      teks: r.ulasan ?? r.komentar ?? r.review ?? r.comment ?? "",
+      tanggal: r.tanggal_ulasan ?? r.created_at ?? r.tanggal ?? null,
+    }));
+    const ratingBer = ulasan.filter((u) => u.rating > 0);
+    const hitung = ratingBer.length ? ratingBer.reduce((s, u) => s + u.rating, 0) / ratingBer.length : null;
+    const rata = (!Array.isArray(d) && (d.rata_rata_rating ?? d.average_rating ?? d.avg_rating)) || hitung;
+    const jumlah = (!Array.isArray(d) && (d.jumlah_ulasan ?? d.total_reviews ?? d.total_ulasan)) || ulasan.length;
+
+    $("u-rata").textContent = rata === null ? "-" : Number(rata).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    $("u-bintang").replaceChildren(...(rata === null ? [] : [buatBintang(Number(rata))]));
+    $("u-jumlah").textContent = Number(jumlah) + " ulasan";
+    $("u-daftar").replaceChildren(...ulasan.map((u) => {
+      const it = el("article", undefined, "review-item");
+      const meta = el("div", undefined, "review-meta");
+      const kiri = el("div");
+      kiri.append(el("span", u.nama, "review-nama"), document.createTextNode("  "), buatBintang(u.rating));
+      meta.append(kiri, el("span", fmtTanggalUlasan(u.tanggal), "review-tgl"));
+      it.append(meta, el("p", u.teks));
+      return it;
+    }));
+    show("u-kosong", ulasan.length === 0);
+  } catch (err) {
+    $("u-jumlah").textContent = "0 ulasan";
+    showAlert("u-alert", "Ulasan belum bisa dimuat (" + err.message + ").");
+  }
+}
+if ($("btn-ulasan-back")) $("btn-ulasan-back").addEventListener("click", showList);
 
 // ---------- Form tambah (UC22) dan edit (UC23) ----------
 let mode = "add";
@@ -325,6 +388,7 @@ function showForm(p) {
   else show("f-preview", false);
 
   show("list-view", false);
+  show("ulasan-view", false);
   show("form");
   (p ? $("f-stok") : $("f-nama")).focus();
 }
@@ -488,91 +552,97 @@ $("form").addEventListener("submit", async (e) => {
   try {
     const foto = fotoDipilih ? await kompres(fotoDipilih) : null;
     if (edit) {
+      let savedFoto = editing.foto_produk;
+      let savedSatuan = satuan;
+      let savedStok = Number(stok);
+      let savedHarga = Number(harga);
+      if (BE_AKTIF && editing.id_produk != null) {
+        const bodyPayload = {
+          nama_produk: editing.nama_produk || "Selada Hijau Segar",
+          deskripsi: editing.deskripsi || "Selada hijau hidroponik super segar dipanen langsung dari Sepasang Petani Farm.",
+          harga: Number(harga),
+          jumlah_stok: Number(stok),
+          foto_produk: foto || editing.foto_produk,
+          ...payloadJadwal(satuan, jadwal),
+        };
+        const resUp = await apiFetch(PATH_PRODUK + "/" + encodeURIComponent(editing.id_produk), {
+          method: "PUT",
+          body: JSON.stringify(bodyPayload),
+        });
+        if (!resUp) return;
+        let upJson = {};
+        try { upJson = await resUp.json(); } catch (_) {}
+        if (!resUp.ok) {
+          const errMsg = upJson.message || (upJson.errors ? Object.values(upJson.errors).flat()[0] : null) || "Gagal memperbarui produk di server.";
+          return showAlert("form-alert", errMsg);
+        }
+        if (upJson.data) {
+          if (upJson.data.foto_produk) savedFoto = upJson.data.foto_produk;
+          savedSatuan = bacaSatuan(upJson.data);
+          if (upJson.data.jumlah_stok != null) savedStok = Number(upJson.data.jumlah_stok);
+          if (upJson.data.harga != null) savedHarga = Number(upJson.data.harga);
+        }
+      }
+
       const lama = { ...editing };
-      editing.stok = Number(stok);
-      editing.harga = Number(harga);
-      editing.satuan = satuan;
+      editing.stok = savedStok;
+      editing.harga = savedHarga;
+      editing.satuan = savedSatuan;
       editing.jadwal = jadwal;
       editing[FIELD_BE.tanggal] = jadwal[0].tanggal;
       editing[FIELD_BE.jam] = jadwal[0].jam[0];
-      if (foto) editing.foto_produk = foto;
-      if (!persist()) {
+      if (foto || savedFoto) editing.foto_produk = savedFoto || foto;
+      if (!persist() && !BE_AKTIF) {
         Object.assign(editing, lama);
         return showAlert("form-alert", "Penyimpanan browser penuh. Hapus data lama atau pakai foto yang lebih kecil.");
-      }
-
-      // Sinkronisasi update ke backend API jika terhubung
-      if (typeof USE_MOCK !== "undefined" && !USE_MOCK && typeof apiFetch === "function" && editing.id_produk) {
-        try {
-          const bodyPayload = {
-            nama_produk: editing.nama_produk || "Selada Hijau Segar",
-            deskripsi: editing.deskripsi || "Selada hijau hidroponik super segar dipanen langsung dari Sepasang Petani Farm.",
-            harga: Number(harga),
-            jumlah_stok: Number(stok),
-            foto_produk: foto || editing.foto_produk,
-            ...payloadJadwal(satuan, jadwal),
-          };
-          const resUp = await apiFetch((typeof ENDPOINTS !== "undefined" ? ENDPOINTS.produk : "/produk") + "/" + editing.id_produk, {
-            method: "PUT",
-            body: JSON.stringify(bodyPayload),
-          });
-          if (resUp && resUp.ok) {
-            const upJson = await resUp.json();
-            if (upJson.data?.foto_produk) {
-              editing.foto_produk = upJson.data.foto_produk;
-              persist();
-            }
-          }
-        } catch (apiErr) {
-          console.warn("[PRODUK API UPDATE] Disimpan lokal:", apiErr);
-        }
       }
 
       showList();
       notify(MSG_UBAH_OK);
     } else {
       let savedFoto = foto;
-      let newId = produk.reduce((m, p) => Math.max(m, p.id_produk), 0) + 1;
+      let savedSatuan = satuan;
+      let newId = produk.reduce((m, p) => Math.max(m, Number(p.id_produk) || 0), 0) + 1;
 
-      // Sinkronisasi create ke backend API jika terhubung
-      if (typeof USE_MOCK !== "undefined" && !USE_MOCK && typeof apiFetch === "function") {
-        try {
-          const bodyPayload = {
-            nama_produk: nama,
-            deskripsi: deskripsi,
-            harga: Number(harga),
-            jumlah_stok: Number(stok),
-            foto_produk: foto,
-            ...payloadJadwal(satuan, jadwal),
-          };
-          const resAdd = await apiFetch((typeof ENDPOINTS !== "undefined" ? ENDPOINTS.produk : "/produk"), {
-            method: "POST",
-            body: JSON.stringify(bodyPayload),
-          });
-          if (resAdd && resAdd.ok) {
-            const addJson = await resAdd.json();
-            if (addJson.data) {
-              newId = addJson.data.id_produk || addJson.data.id || newId;
-              if (addJson.data.foto_produk) {
-                savedFoto = addJson.data.foto_produk;
-              }
-            }
+      if (BE_AKTIF) {
+        const bodyPayload = {
+          nama_produk: nama,
+          deskripsi: deskripsi,
+          harga: Number(harga),
+          jumlah_stok: Number(stok),
+          foto_produk: foto,
+          ...payloadJadwal(satuan, jadwal),
+        };
+        const resAdd = await apiFetch(PATH_PRODUK, {
+          method: "POST",
+          body: JSON.stringify(bodyPayload),
+        });
+        if (!resAdd) return;
+        let addJson = {};
+        try { addJson = await resAdd.json(); } catch (_) {}
+        if (!resAdd.ok) {
+          const errMsg = addJson.message || (addJson.errors ? Object.values(addJson.errors).flat()[0] : null) || "Gagal menambahkan produk ke server.";
+          return showAlert("form-alert", errMsg);
+        }
+        if (addJson.data) {
+          newId = addJson.data.id_produk || addJson.data.id || newId;
+          savedSatuan = bacaSatuan(addJson.data);
+          if (addJson.data.foto_produk) {
+            savedFoto = addJson.data.foto_produk;
           }
-        } catch (apiErr) {
-          console.warn("[PRODUK API ADD] Disimpan lokal:", apiErr);
         }
       }
 
       produk.push({
         id_produk: newId, nama_produk: nama, deskripsi, stok: Number(stok), harga: Number(harga), foto_produk: savedFoto,
-        satuan, jadwal, [FIELD_BE.tanggal]: jadwal[0].tanggal, [FIELD_BE.jam]: jadwal[0].jam[0],
+        satuan: savedSatuan, jadwal, [FIELD_BE.tanggal]: jadwal[0].tanggal, [FIELD_BE.jam]: jadwal[0].jam[0],
       });
       persist();
       showList();
       notify(MSG_TAMBAH_OK);
     }
   } catch (err) {
-    showAlert("form-alert", MSG_FORMAT); // foto tidak bisa dibaca sebagai gambar
+    showAlert("form-alert", BE_AKTIF ? "Gagal terhubung ke server atau format foto tidak sesuai." : MSG_FORMAT);
   } finally {
     btn.disabled = false;
     btn.textContent = "Simpan";
@@ -595,15 +665,41 @@ function tutupModal() { hapusId = null; show("modal", false); }
 $("m-batal").addEventListener("click", tutupModal); // Batal: kembali ke Manajemen Produk
 $("modal").addEventListener("click", (e) => { if (e.target === $("modal")) tutupModal(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("modal").hidden) tutupModal(); });
-$("m-ya").addEventListener("click", () => {
+$("m-ya").addEventListener("click", async () => {
   const id = hapusId;
-  const sisa = produk.filter((p) => p.id_produk !== id);
-  const lama = produk;
-  produk = sisa;
-  if (!persist()) { produk = lama; tutupModal(); return showAlert("alert", "Produk gagal dihapus. Coba lagi."); }
-  tutupModal();
-  showList();
-  notify(MSG_HAPUS_OK);
+  const btn = $("m-ya");
+  btn.disabled = true;
+  try {
+    // Hapus di server dulu, supaya produk tidak muncul lagi saat halaman dimuat ulang
+    if (BE_AKTIF && id != null) {
+      const res = await apiFetch(PATH_PRODUK + "/" + encodeURIComponent(id), { method: "DELETE" });
+      if (!res) return; // 401: sudah logout
+      if (!res.ok) {
+        let j = {};
+        try { j = await res.json(); } catch (_) {}
+        tutupModal();
+        // Produk yang sudah pernah dipesan ditolak database (foreign key); tampilkan pesan yang mudah dipahami
+        const pesanBE = String(j.message || "");
+        const dipakai = /foreign key|integrity constraint|detail_pesanan/i.test(pesanBE);
+        return showAlert("alert", dipakai
+          ? "Produk ini sudah pernah dipesan pembeli sehingga belum bisa dihapus dari server."
+          : (res.status === 404
+            ? "Produk tidak ditemukan atau bukan milik akun ini. Produk tidak dihapus."
+            : (pesanBE || "Produk gagal dihapus (HTTP " + res.status + "). Coba lagi.")));
+      }
+    }
+    const lama = produk;
+    produk = produk.filter((p) => String(p.id_produk) !== String(id));
+    if (!persist() && !BE_AKTIF) { produk = lama; tutupModal(); return showAlert("alert", "Produk gagal dihapus. Coba lagi."); }
+    tutupModal();
+    showList();
+    notify(MSG_HAPUS_OK);
+  } catch (err) {
+    tutupModal();
+    showAlert("alert", "Tidak bisa terhubung ke server. Produk belum dihapus.");
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // ---------- Mulai ----------

@@ -124,10 +124,37 @@ function contoh() {
 // ---------- Mapping Data Backend ----------
 function mapOrderToPesanan(p) {
   if (!p) return {};
-  const item = (p.detail_pesanan && p.detail_pesanan[0]) || (p.items && p.items[0]) || {};
-  const jml = Number(item.jumlah || p.jumlah_produk || 1);
-  const harga = Number(item.harga_satuan || p.harga_produk || 15000);
-  const total = Number(p.total_pembayaran || p.total_harga || (jml * harga));
+  const rawItems = (Array.isArray(p.detail_pesanan) && p.detail_pesanan.length)
+    ? p.detail_pesanan
+    : (Array.isArray(p.items) ? p.items : []);
+  const items = rawItems.length
+    ? rawItems.map((it) => {
+        const jml = Number(it.jumlah ?? it.quantity ?? 1);
+        const harga = Number(it.harga_satuan ?? it.price ?? 15000);
+        return {
+          id_produk: it.id_produk ?? it.product_id ?? null,
+          nama_produk: it.nama_produk || it.product_name || p.nama_produk || "Selada Hijau Segar",
+          foto_produk: it.foto_produk || it.image || p.foto_produk || "../assets/img/selada2.jpeg",
+          jumlah: jml,
+          harga_satuan: harga,
+          subtotal: Number(it.subtotal ?? (jml * harga)),
+          satuan: it.satuan || it.unit || p.satuan || "kg",
+        };
+      })
+    : [{
+        id_produk: p.id_produk ?? null,
+        nama_produk: p.nama_produk || "Selada Hijau Segar",
+        foto_produk: p.foto_produk || "../assets/img/selada2.jpeg",
+        jumlah: Number(p.jumlah_produk || 1),
+        harga_produk: Number(p.harga_produk || 15000),
+        harga_satuan: Number(p.harga_produk || 15000),
+        subtotal: Number(p.total_pembayaran || p.total_harga || (Number(p.jumlah_produk || 1) * Number(p.harga_produk || 15000))),
+        satuan: p.satuan || "kg",
+      }];
+  const item = items[0];
+  const jml = item.jumlah;
+  const harga = item.harga_satuan;
+  const total = Number(p.total_pembayaran || p.total_harga || items.reduce((s, x) => s + Number(x.subtotal || 0), 0));
   const bayar = p.pembayaran?.status_pembayaran || p.status_pembayaran || "Belum Dibayar";
   return {
     id_pesanan: p.id_pesanan || p.id,
@@ -135,14 +162,15 @@ function mapOrderToPesanan(p) {
     tanggal_pesanan: p.tanggal_pesanan,
     nama_pembeli: p.nama_pembeli || p.pembeli?.nama || p.buyer?.name || "-",
     foto_produk: p.foto_produk || item.foto_produk || "../assets/img/selada2.jpeg",
-    nama_produk: item.nama_produk || p.nama_produk || "Selada Hijau Segar",
+    nama_produk: items.map((it) => it.nama_produk).join(", "),
     jumlah_produk: jml,
     harga_produk: harga,
     total_pembayaran: total,
     metode_pembayaran: p.metode_pembayaran || "-",
     status_pembayaran: bayar,
     status_pesanan: p.status_pesanan || "-",
-    satuan: item.satuan || p.satuan || "kg",
+    satuan: item.satuan || "kg",
+    items,
     tanggal_pengambilan: String(p.tanggal_pengambilan ?? "").slice(0, 10),
     jam_pengambilan: String(p.jam_pengambilan ?? "").slice(0, 5),
   };
@@ -255,9 +283,35 @@ function fotoNode(p, cls, clsKosong) {
 }
 
 // ---------- UC26: ringkasan ----------
+const STATUS_PAID_LIST = ["sudah dibayar", "lunas", "paid", "settlement", "berhasil"];
+const STATUS_CANCELLED_LIST = ["dibatalkan", "cancelled", "canceled"];
+const isPaidNonCancelled = (p) =>
+  STATUS_PAID_LIST.includes(norm(p.status_pembayaran)) &&
+  !STATUS_CANCELLED_LIST.includes(norm(p.status_pesanan));
+
+function hitungPendapatan(list) {
+  let total = 0;
+  let count = 0;
+  (list || []).forEach((p) => {
+    if (!isPaidNonCancelled(p)) return;
+    const nominal = Number(p.total_pembayaran);
+    if (!Number.isNaN(nominal)) total += nominal;
+    count += 1;
+  });
+  return { total, count };
+}
+
+function renderRevenueSummary() {
+  if (!$("revenue-summary")) return;
+  const { total, count } = hitungPendapatan(semua);
+  $("total-pendapatan").textContent = rupiah(total);
+  $("paid-orders-count").textContent = count + " pesanan terbayar";
+}
+
 function renderList() {
   showOnly("list");
   show("loading", false);
+  renderRevenueSummary();
 
   if (!semua.length) {
     show("list", false);
@@ -274,6 +328,22 @@ function renderList() {
     const tr = el("tr");
     const tdFoto = el("td");
     tdFoto.appendChild(fotoNode(p, "thumb", "thumb-kosong"));
+
+    const tdProduk = el("td", undefined, "produk-col");
+    const ul = el("ul", undefined, "order-items-mini");
+    const daftarItem = Array.isArray(p.items) && p.items.length
+      ? p.items
+      : [{ nama_produk: p.nama_produk || "-", jumlah: p.jumlah_produk || 1, satuan: p.satuan || "kg" }];
+    daftarItem.forEach((it) => {
+      const li = el("li", undefined, "oi-row");
+      li.append(
+        el("span", it.nama_produk || "-", "oi-name"),
+        el("span", jumlahTeks(it.jumlah, it.satuan), "oi-qty")
+      );
+      ul.appendChild(li);
+    });
+    tdProduk.appendChild(ul);
+
     const tdStatus = el("td");
     tdStatus.appendChild(el("span", labelStatus(p.status_pesanan), badgeClass(p.status_pesanan)));
     const tdAksi = el("td");
@@ -287,6 +357,7 @@ function renderList() {
       el("td", p.nomor_pesanan || "-", "nomor"),
       el("td", fmtTanggal(p.tanggal_pesanan)),
       el("td", p.nama_pembeli || "-"),
+      tdProduk,
       el("td", rupiah(p.total_pembayaran), "num"),
       tdStatus,
       tdAksi
@@ -326,16 +397,41 @@ function renderDetail() {
   const foto = $("dt-foto");
   foto.replaceChildren(fotoNode(p, "foto-besar", "foto-kosong"));
 
+  const daftarItem = Array.isArray(p.items) && p.items.length
+    ? p.items
+    : [{
+        nama_produk: p.nama_produk || "-",
+        foto_produk: p.foto_produk,
+        jumlah: p.jumlah_produk || 1,
+        harga_satuan: p.harga_produk || 0,
+        subtotal: p.total_pembayaran || 0,
+        satuan: p.satuan || "kg",
+      }];
+
   $("dt-no").textContent = p.nomor_pesanan || "-";
   $("dt-tgl").textContent = fmtTanggal(p.tanggal_pesanan);
   $("dt-pembeli").textContent = p.nama_pembeli || "-";
-  $("dt-produk").textContent = p.nama_produk || "-";
-  $("dt-jumlah").textContent = jumlahTeks(p.jumlah_produk, p.satuan);
-  $("dt-harga").textContent = rupiah(p.harga_produk);
+  $("dt-item-count").textContent = daftarItem.length + " produk";
   $("dt-total").textContent = rupiah(p.total_pembayaran);
   $("dt-metode").textContent = p.metode_pembayaran || "-";
   $("dt-tgl-ambil").textContent = fmtTglAmbil(p.tanggal_pengambilan);
   $("dt-jam-ambil").textContent = fmtJamAmbil(p.jam_pengambilan);
+
+  const dtItems = $("dt-items");
+  dtItems.replaceChildren();
+  daftarItem.forEach((it) => {
+    const li = el("li", undefined, "detail-item");
+    const thumb = fotoNode(it, "item-thumb", "item-thumb-kosong");
+    const info = el("div", undefined, "detail-item-info");
+    const sat = String(it.satuan || "").toLowerCase() === "pcs" ? "pcs" : "kg";
+    info.append(
+      el("strong", it.nama_produk || "-"),
+      el("span", jumlahTeks(it.jumlah, sat) + " × " + rupiah(it.harga_satuan) + " / " + sat)
+    );
+    const sub = el("div", rupiah(it.subtotal), "detail-item-sub");
+    li.append(thumb, info, sub);
+    dtItems.appendChild(li);
+  });
 
   const bayar = $("dt-bayar");
   bayar.replaceChildren(el("span", labelStatus(p.status_pembayaran), badgeClass(p.status_pembayaran)));

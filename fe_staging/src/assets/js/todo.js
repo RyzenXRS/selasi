@@ -13,12 +13,33 @@ function notify(msg) { showAlert("notice", msg); $("notice").focus(); }
 
 const MSG_FORMAT = "Format data tidak sesuai";
 const MSG_LENGKAP = "Data perlu dilengkapi";
+const HARI_PENDEK = ["MIN", "SEN", "SEL", "RAB", "KAM", "JUM", "SAB"];
 
 const pad = (n) => String(n).padStart(2, "0");
-const isoToday = () => { const d = new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
-const fmtHariIni = () => new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+const toISODate = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+const isoToday = () => toISODate(new Date());
+const parseLocalISO = (iso) => {
+  const [y, m, d] = String(iso).slice(0, 10).split("-").map(Number);
+  return new Date(y, (m || 1) - 1, d || 1);
+};
+const addDaysISO = (iso, delta) => {
+  const dt = parseLocalISO(iso);
+  dt.setDate(dt.getDate() + delta);
+  return toISODate(dt);
+};
+const fmtTanggal = (iso) => parseLocalISO(iso).toLocaleDateString("id-ID", {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
 
-let todos = []; // kegiatan hari ini: { id_todo, nama_tugas, status }
+let selectedDate = isoToday();
+let windowEndDate = isoToday(); // Tanggal paling kanan di strip 7 hari (maksimal hari ini)
+let todos = []; // kegiatan pada tanggal terpilih: { id_todo, nama_tugas, tanggal_tugas, status }
+let requestSeq = 0;
+
+const isToday = () => selectedDate === isoToday();
 
 // ---------- Data palsu untuk fallback (USE_MOCK = true) ----------
 const MOCK_TASKS = "mock_todo_tugas_v2";
@@ -35,63 +56,80 @@ function mockTasks() {
   let arr = readJSON(MOCK_TASKS, null);
   if (!arr) {
     arr = [
-      { id_todo: 1, nama_tugas: "Cek pH dan nutrisi air" },
-      { id_todo: 2, nama_tugas: "Bersihkan instalasi pipa" },
-      { id_todo: 3, nama_tugas: "Catat kondisi tanaman pagi hari" },
+      { id_todo: 1, nama_tugas: "Cek pH dan nutrisi air", tanggal_mulai: "2000-01-01" },
+      { id_todo: 2, nama_tugas: "Bersihkan instalasi pipa", tanggal_mulai: "2000-01-01" },
+      { id_todo: 3, nama_tugas: "Catat kondisi tanaman pagi hari", tanggal_mulai: "2000-01-01" },
     ];
     writeJSON(MOCK_TASKS, arr);
   }
   return arr;
 }
-const mockDoneToday = () => (readJSON(MOCK_DONE, {})[isoToday()] || []);
+const mockDoneForDate = (dateStr) => (readJSON(MOCK_DONE, {})[dateStr] || []);
 
 // ---------- Panggilan ke BE ----------
 const TODO_PATH = (typeof ENDPOINTS !== "undefined" && ENDPOINTS.todo) || "/to-do";
 
-async function fetchTodos() {
+async function fetchTodos(dateStr) {
   if (USE_MOCK) {
-    await delay(250);
-    const done = mockDoneToday();
-    return mockTasks().map((t) => ({ ...t, status: done.includes(t.id_todo) }));
+    await delay(200);
+    const done = mockDoneForDate(dateStr);
+    return mockTasks()
+      .filter((t) => (t.tanggal_mulai || "2000-01-01") <= dateStr)
+      .map((t) => ({
+        ...t,
+        tanggal_tugas: dateStr,
+        status: done.includes(t.id_todo),
+      }));
   }
 
-  const res = await apiFetch(TODO_PATH + "?per_page=100");
+  const res = await apiFetch(
+    TODO_PATH + "?tanggal_tugas=" + encodeURIComponent(dateStr) + "&per_page=100&_t=" + Date.now(),
+    { cache: "no-store" }
+  );
   if (!res || !res.ok) throw new Error("Gagal mengambil daftar tugas");
   const json = await res.json();
   const d = json.data ?? json;
   const rows = Array.isArray(d) ? d : (d.data || []);
 
   return rows
-    .filter((t) => !t.tanggal_tugas || String(t.tanggal_tugas).slice(0, 10) === isoToday())
+    .filter((t) => !t.tanggal_tugas || String(t.tanggal_tugas).slice(0, 10) === dateStr)
     .map((t) => ({
       id_todo: t.id_todo || t.id,
       nama_tugas: t.nama_tugas || t.title,
-      tanggal_tugas: t.tanggal_tugas || t.task_date,
+      tanggal_tugas: t.tanggal_tugas || t.task_date || dateStr,
       status: !!t.status,
     }));
 }
 
-// Tambah kegiatan: kirim nama_tugas dan tanggal_tugas hari ini
+// Tambah kegiatan: selalu untuk hari ini
 async function createTodo(nama) {
+  const todayStr = isoToday();
   if (USE_MOCK) {
-    await delay(400);
+    await delay(300);
     const arr = mockTasks();
-    const item = { id_todo: arr.reduce((m, t) => Math.max(m, t.id_todo), 0) + 1, nama_tugas: nama };
+    const item = {
+      id_todo: arr.reduce((m, t) => Math.max(m, t.id_todo), 0) + 1,
+      nama_tugas: nama,
+      tanggal_mulai: todayStr,
+    };
     arr.push(item);
     writeJSON(MOCK_TASKS, arr);
-    return { ...item, status: false };
+    return { ...item, tanggal_tugas: todayStr, status: false };
   }
 
   const res = await apiFetch(TODO_PATH, {
     method: "POST",
     body: JSON.stringify({
       nama_tugas: nama,
-      tanggal_tugas: isoToday(),
+      tanggal_tugas: todayStr,
       status: false,
     }),
   });
   if (!res) return null;
-  if (res.status === 422) throw new Error(MSG_FORMAT);
+  if (res.status === 422) {
+    const errJson = await res.json().catch(() => ({}));
+    throw new Error(errJson.message || MSG_FORMAT);
+  }
   let json = {};
   try { json = await res.json(); } catch (_) {}
   if (!res.ok) throw new Error(json.message || "Kegiatan gagal disimpan.");
@@ -99,47 +137,102 @@ async function createTodo(nama) {
   return {
     id_todo: item.id_todo || item.id,
     nama_tugas: item.nama_tugas || item.title,
-    tanggal_tugas: item.tanggal_tugas || item.task_date,
+    tanggal_tugas: item.tanggal_tugas || item.task_date || todayStr,
     status: !!item.status,
   };
 }
 
-// Centang atau batal centang kegiatan
+// Centang atau batal centang kegiatan (hanya untuk hari ini)
 async function setStatus(id, checked) {
+  const todayStr = isoToday();
   if (USE_MOCK) {
     await delay(150);
     const all = readJSON(MOCK_DONE, {});
-    const set = new Set(all[isoToday()] || []);
+    const set = new Set(all[todayStr] || []);
     checked ? set.add(id) : set.delete(id);
-    all[isoToday()] = [...set];
+    all[todayStr] = [...set];
     writeJSON(MOCK_DONE, all);
-    return;
+    return true;
   }
 
-  // Gunakan endpoint complete jika checked, atau update status jika uncheck
   let res;
   if (checked) {
-    res = await apiFetch(TODO_PATH + "/" + id + "/complete", { method: "POST" });
+    res = await apiFetch(TODO_PATH + "/" + encodeURIComponent(id) + "/complete", { method: "POST" });
   } else {
-    res = await apiFetch(TODO_PATH + "/" + id, {
+    res = await apiFetch(TODO_PATH + "/" + encodeURIComponent(id), {
       method: "PUT",
       body: JSON.stringify({ status: false }),
     });
   }
 
-  if (!res || !res.ok) throw new Error("Status kegiatan gagal diperbarui.");
+  if (!res) return false;
+  if (!res.ok) {
+    let errJson = {};
+    try { errJson = await res.json(); } catch (_) {}
+    throw new Error(errJson.message || "Status kegiatan gagal diperbarui.");
+  }
+  return true;
 }
 
-// ---------- Tampilan: daftar kegiatan (UC14) ----------
+// ---------- Tampilan: strip tanggal 7 hari & daftar kegiatan (UC14) ----------
+function renderWeekStrip() {
+  const todayStr = isoToday();
+  if (selectedDate > todayStr) selectedDate = todayStr;
+  if (windowEndDate > todayStr) windowEndDate = todayStr;
+
+  const startISO = addDaysISO(windowEndDate, -6);
+
+  const container = $("week-days");
+  container.replaceChildren();
+
+  for (let i = 0; i < 7; i++) {
+    const dateStr = addDaysISO(startISO, i);
+    const dt = parseLocalISO(dateStr);
+    const active = dateStr === selectedDate;
+
+    const col = el("div", undefined, "day-col" + (active ? " is-selected" : ""));
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "day-btn" + (active ? " active" : "");
+    btn.setAttribute("role", "option");
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+    btn.setAttribute("aria-label", fmtTanggal(dateStr));
+
+    const dayName = el("span", HARI_PENDEK[dt.getDay()], "day-name");
+    const dayNum = el("span", String(dt.getDate()), "day-num");
+    btn.append(dayName, dayNum);
+    btn.addEventListener("click", () => {
+      if (dateStr === selectedDate) return;
+      hideAlert("notice");
+      loadTodosForDate(dateStr);
+    });
+
+    const dot = el("span", undefined, "day-dot");
+    dot.setAttribute("aria-hidden", "true");
+
+    col.append(btn, dot);
+    container.appendChild(col);
+  }
+
+  const todayMode = isToday();
+  $("btn-next-week").disabled = windowEndDate >= todayStr;
+  show("btn-add", todayMode);
+  if (!todayMode) show("form", false);
+}
+
 function makeItem(t) {
   const done = !!t.status;
-  const li = el("li", undefined, "todo-item" + (done ? " done" : ""));
+  const readonly = !isToday();
+  const li = el("li", undefined, "todo-item" + (done ? " done" : "") + (readonly ? " readonly" : ""));
   const label = el("label");
   const cb = el("input");
   cb.type = "checkbox";
   cb.checked = done;
+  cb.disabled = readonly;
   cb.dataset.id = t.id_todo;
-  cb.addEventListener("change", () => toggle(t.id_todo, cb.checked));
+  if (!readonly) {
+    cb.addEventListener("change", () => toggle(t.id_todo, cb.checked));
+  }
   label.append(cb, el("span", t.nama_tugas, "nama"));
   li.appendChild(label);
   return li;
@@ -153,36 +246,89 @@ function fillList(listId, emptyId, items) {
 }
 
 function render() {
-  $("date-title").textContent = "Hari ini, " + fmtHariIni();
+  renderWeekStrip();
+  const todayMode = isToday();
+  $("date-title").textContent = (todayMode ? "Hari ini, " : "") + fmtTanggal(selectedDate);
+
   const belum = todos.filter((t) => !t.status);
   const selesai = todos.filter((t) => t.status);
 
   $("n-belum").textContent = belum.length;
   $("n-selesai").textContent = selesai.length;
   $("empty-belum").textContent = todos.length && !belum.length
-    ? "Semua kegiatan hari ini sudah selesai."
-    : "Belum ada kegiatan. Tekan Tambah Kegiatan untuk mulai.";
+    ? (todayMode ? "Semua kegiatan hari ini sudah selesai." : "Semua kegiatan pada tanggal ini sudah selesai.")
+    : (todayMode ? "Belum ada kegiatan. Tekan Tambah Kegiatan untuk mulai." : "Tidak ada kegiatan pada tanggal ini.");
+  $("empty-selesai").textContent = todayMode
+    ? "Belum ada kegiatan yang selesai."
+    : "Tidak ada kegiatan yang selesai pada tanggal ini.";
+
   fillList("list-belum", "empty-belum", belum);
   fillList("list-selesai", "empty-selesai", selesai);
 }
 
+async function loadTodosForDate(dateStr) {
+  const todayStr = isoToday();
+  selectedDate = !dateStr || dateStr > todayStr ? todayStr : dateStr;
+  if (selectedDate > windowEndDate) windowEndDate = selectedDate;
+  if (selectedDate < addDaysISO(windowEndDate, -6)) windowEndDate = selectedDate;
+  if (windowEndDate > todayStr) windowEndDate = todayStr;
+
+  const seq = ++requestSeq;
+
+  hideAlert("alert");
+  todos = [];
+  render();
+
+  try {
+    const data = await fetchTodos(selectedDate);
+    if (seq !== requestSeq) return;
+    if (data) {
+      todos = data;
+      render();
+    }
+  } catch (err) {
+    if (seq !== requestSeq) return;
+    showAlert("alert", err.message || "Daftar kegiatan belum bisa dimuat. Coba muat ulang halaman.");
+  }
+}
+
 async function toggle(id, checked) {
+  if (!isToday()) return;
   hideAlert("alert");
   hideAlert("notice");
+  const activeCb = document.querySelector('input[data-id="' + id + '"]');
+  if (activeCb) activeCb.disabled = true;
   try {
-    await setStatus(id, checked);
-    const t = todos.find((x) => x.id_todo === id);
+    const ok = await setStatus(id, checked);
+    if (!ok) return;
+    const t = todos.find((x) => String(x.id_todo) === String(id));
     if (t) t.status = checked;
   } catch (err) {
     showAlert("alert", err.message || "Status kegiatan gagal diperbarui.");
+  } finally {
+    render();
+    const cb = document.querySelector('input[data-id="' + id + '"]');
+    if (cb) cb.focus();
   }
-  render();
-  const cb = document.querySelector('input[data-id="' + id + '"]');
-  if (cb) cb.focus();
 }
+
+// ---------- Navigasi strip tanggal ----------
+$("btn-prev-week").addEventListener("click", () => {
+  hideAlert("notice");
+  windowEndDate = addDaysISO(windowEndDate, -7);
+  loadTodosForDate(windowEndDate);
+});
+$("btn-next-week").addEventListener("click", () => {
+  hideAlert("notice");
+  const todayStr = isoToday();
+  const nextEnd = addDaysISO(windowEndDate, 7);
+  windowEndDate = nextEnd > todayStr ? todayStr : nextEnd;
+  loadTodosForDate(windowEndDate);
+});
 
 // ---------- Tambah kegiatan (UC15) ----------
 $("btn-add").addEventListener("click", () => {
+  if (!isToday()) return;
   hideAlert("notice");
   hideAlert("form-alert");
   $("f-nama").value = "";
@@ -190,17 +336,15 @@ $("btn-add").addEventListener("click", () => {
   $("f-nama").focus();
 });
 
-// Batal: kembali ke halaman To-Do List tanpa menyimpan
 $("f-cancel").addEventListener("click", () => show("form", false));
 
 $("form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (!isToday()) return;
   hideAlert("form-alert");
   const nama = $("f-nama").value.trim();
 
-  // Alternative flow: data tidak lengkap
   if (!nama) return showAlert("form-alert", MSG_LENGKAP);
-  // Alternative flow: format data tidak sesuai (maksimal 150 karakter)
   if (nama.length > 150) return showAlert("form-alert", MSG_FORMAT);
 
   const btn = $("btn-save");
@@ -233,11 +377,5 @@ $("btn-logout").addEventListener("click", logout);
     $("user-email").textContent = u.email || "";
   } catch (_) {}
 
-  render();
-  try {
-    const data = await fetchTodos();
-    if (data) { todos = data; render(); }
-  } catch (err) {
-    showAlert("alert", "Daftar kegiatan belum bisa dimuat. Coba muat ulang halaman.");
-  }
+  await loadTodosForDate(isoToday());
 })();

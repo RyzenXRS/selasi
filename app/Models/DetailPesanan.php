@@ -14,6 +14,9 @@ class DetailPesanan extends Model
     protected $fillable = [
         'id_pesanan',
         'id_produk',
+        'nama_produk_snapshot',
+        'foto_produk_snapshot',
+        'id_pembudidaya_snapshot',
         'jumlah',
         'harga_satuan',
         'subtotal',

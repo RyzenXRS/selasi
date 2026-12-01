@@ -17,6 +17,12 @@ class ReviewResource extends JsonResource
             'buyer'          => new UserResource($this->whenLoaded('pembeli')),
             'id_produk'      => $this->id_produk,
             'product_id'     => $this->id_produk,
+            'nama_produk'    => $this->nama_produk_snapshot,
+            'foto_produk'    => $this->foto_produk_snapshot
+                ? (str_starts_with($this->foto_produk_snapshot, 'http')
+                    ? $this->foto_produk_snapshot
+                    : asset('storage/' . $this->foto_produk_snapshot))
+                : null,
             'id_pesanan'     => $this->id_pesanan,
             'order_id'       => $this->id_pesanan,
             'rating'         => (int) $this->rating,

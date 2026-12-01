@@ -78,12 +78,33 @@ function perbaruiBadgeNotif() {
 }
 
 (function pasangIkonNotifikasi() {
+  function ensureTopbar() {
+    const page = document.querySelector(".page");
+    if (!page) return null;
+    let bar = page.querySelector(".page-top .topbar") || page.querySelector(".topbar");
+    if (bar) return bar;
+    const head = page.querySelector(".page-head, .pg-head, .pred-head");
+    if (!head) return null;
+    let top = head.closest(".page-top");
+    if (!top) {
+      top = document.createElement("div");
+      top.className = "page-top";
+      head.parentNode.insertBefore(top, head);
+      top.appendChild(head);
+    }
+    bar = document.createElement("div");
+    bar.className = "topbar";
+    top.appendChild(bar);
+    return bar;
+  }
+
   function pasang() {
     if (document.querySelector(".notif-bell") || !document.querySelector(".app")) return;
 
     const css = document.createElement("style");
     css.textContent =
-      ".notif-bell{position:fixed;top:18px;right:24px;z-index:40;width:44px;height:44px;border-radius:50%;background:#fff;border:1.5px solid #d5e2b3;color:#31572C;display:grid;place-items:center;box-shadow:0 4px 12px rgba(49,87,44,.15);text-decoration:none}" +
+      ".notif-bell{position:relative;z-index:2;width:44px;height:44px;flex-shrink:0;border-radius:50%;background:#fff;border:1.5px solid #d5e2b3;color:#31572C;display:grid;place-items:center;box-shadow:0 4px 12px rgba(49,87,44,.12);text-decoration:none}" +
+      ".notif-bell.floating{position:absolute;top:26px;right:32px;z-index:40}" +
       ".notif-bell{animation:notif-masuk .5s ease both;transition:transform .15s ease,background .15s ease}" +
       ".notif-bell:hover{background:#ECF39E;transform:scale(1.08)}" +
       ".notif-bell:active{transform:scale(.95)}" +
@@ -96,7 +117,7 @@ function perbaruiBadgeNotif() {
       ".notif-bell svg{width:22px;height:22px}" +
       ".notif-badge{position:absolute;top:-4px;right:-4px;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:#b3321b;color:#fff;font:600 .72rem/20px Poppins,system-ui,sans-serif;text-align:center}" +
       ".notif-badge[hidden]{display:none}" +
-      "@media(max-width:800px){.notif-bell{top:auto;bottom:20px;right:16px}}";
+      "@media(max-width:800px){.notif-bell.floating{position:fixed;top:auto;bottom:20px;right:16px}}";
     document.head.appendChild(css);
 
     const a = document.createElement("a");
@@ -107,7 +128,13 @@ function perbaruiBadgeNotif() {
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19a2 2 0 0 0 4 0"/></svg>' +
       '<span class="notif-badge" hidden></span>';
-    document.body.appendChild(a);
+    const bar = ensureTopbar();
+    if (bar) {
+      bar.appendChild(a);
+    } else {
+      a.classList.add("floating");
+      (document.querySelector(".page") || document.body).appendChild(a);
+    }
     perbaruiBadgeNotif();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", pasang);

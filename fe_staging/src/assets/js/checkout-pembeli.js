@@ -15,7 +15,7 @@ function el(tag, text, cls) {
 // Tanggal dan jam pengambilan ditentukan Pembudidaya pada produk (UC22). Pembeli memilih tanggal dulu, lalu jam yang tersedia pada tanggal itu.
 // SEMENTARA, hanya untuk uji coba: kalau produk dari backend belum mengirim jadwal pengambilan, dipakai jadwal contoh
 // (besok dan lusa, pukul 09.00 dan 14.00). Ubah ke false begitu backend sudah mengirim jadwal dari Pembudidaya.
-const PAKAI_JADWAL_UJI = true;
+const PAKAI_JADWAL_UJI = false;
 const MSG_JADWAL = "Jadwal pengambilan yang dipilih belum tersedia. Pilih tanggal dan jam sesuai jadwal yang tersedia.";
 const MSG_BENTROK = "Produk di keranjangmu tidak memiliki tanggal dan jam pengambilan yang sama. Pisahkan pesanan per produk atau hubungi penjual.";
 const METODE = [

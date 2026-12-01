@@ -83,12 +83,16 @@ function mockPost(path, body) {
     return { ok: true, status: 201, data: {} };
   }
   if (path === EP.login) {
-    if (body.email.toLowerCase() === "pembudidaya@selasi.com" && body.password === "12345678")
-      return { ok: true, status: 200, data: { token: "token-palsu", user: { id_pengguna: 1, nama: "Pembudidaya", email: body.email, role: "PEMBUDIDAYA" } } };
+    if (body.email.toLowerCase() === "pembudidaya@selasi.com") {
+      if (body.password === "12345678")
+        return { ok: true, status: 200, data: { token: "token-palsu", user: { id_pengguna: 1, nama: "Pembudidaya", email: body.email, role: "PEMBUDIDAYA" } } };
+      return { ok: false, status: 422, data: { errors: { password: ["Password yang diinputkan tidak sesuai."] } } };
+    }
     const a = cari(body.email);
-    if (a && a.password === body.password)
+    if (!a) return { ok: false, status: 422, data: { errors: { email: ["Email belum terdaftar. Silakan registrasi terlebih dahulu."] } } };
+    if (a.password === body.password)
       return { ok: true, status: 200, data: { token: "token-palsu", user: { id_pengguna: 99, nama: a.nama, email: a.email, role: "PEMBELI" } } };
-    return { ok: false, status: 401, data: {} };
+    return { ok: false, status: 422, data: { errors: { password: ["Password yang diinputkan tidak sesuai."] } } };
   }
   if (path === EP.forgot) return cari(body.email) ? { ok: true, status: 200, data: {} } : { ok: false, status: 422, data: {} };
   if (path === EP.verify) return body.kode === MOCK_KODE ? { ok: true, status: 200, data: {} } : { ok: false, status: 422, data: {} };
@@ -111,12 +115,12 @@ async function post(path, body) {
   });
 
   // Teks peringatan PHP (mis. "Deprecated: ...") kadang tercetak sebelum JSON.
-  // Ambil mulai dari tanda { pertama supaya tetap terbaca.
+  // Cari blok JSON dengan regex supaya tetap terbaca meski ada HTML warning di awal.
   let data = {};
   try {
     const raw = await res.text();
-    const awal = raw.indexOf("{");
-    data = JSON.parse(awal >= 0 ? raw.slice(awal) : raw);
+    const cocok = raw.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
+    data = JSON.parse(cocok ? cocok[0] : raw);
   } catch (err) {
     console.error("[API ERROR] Gagal parse JSON:", err);
   }
@@ -234,9 +238,20 @@ if (views.login) {
       try {
         const r = await post(EP.login, { email, password });
         if (!r.ok) {
-          // Kalau BE menyebut kesalahan khusus di field password, pakai pesan password
-          const galatPassword = r.data && r.data.errors && r.data.errors.password && !r.data.errors.email;
-          return gagal(galatPassword ? "Password yang diinputkan tidak sesuai" : "Email atau Password salah");
+          const errors = r.data?.errors ?? {};
+          const adaErrorEmail    = Array.isArray(errors.email)    && errors.email.length > 0;
+          const adaErrorPassword = Array.isArray(errors.password) && errors.password.length > 0;
+
+          if (adaErrorEmail && adaErrorPassword) {
+            return gagal("Email dan Password salah");
+          }
+          if (adaErrorPassword) {
+            return gagal(errors.password[0]);
+          }
+          if (adaErrorEmail) {
+            return gagal(errors.email[0]);
+          }
+          return gagal(r.data?.message || "Email atau Password salah");
         }
 
         const sesi = bacaSesi(r.data);

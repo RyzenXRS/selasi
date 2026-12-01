@@ -29,11 +29,14 @@ class Pesanan extends Model
         'total_harga',
         'metode_pembayaran',
         'status_pesanan',
+        'tanggal_pengambilan',
+        'jam_pengambilan',
     ];
 
     protected $casts = [
-        'tanggal_pesanan' => 'datetime',
-        'total_harga'     => 'float',
+        'tanggal_pesanan'     => 'datetime',
+        'tanggal_pengambilan' => 'date',
+        'total_harga'         => 'float',
     ];
 
     public function pembeli(): BelongsTo

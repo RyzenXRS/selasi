@@ -66,8 +66,60 @@ function tampilRefund() {
 }
 
 const menungguQris = (p) => String(p.metode).toUpperCase() === "QRIS" && p.statusBayar === "Menunggu Pembayaran" && p.statusPesananRaw !== "DIBATALKAN";
+const qrisKedaluwarsa = (p) => String(p.metode).toUpperCase() === "QRIS" && p.statusBayar === "Kedaluwarsa";
 const bisaEmbed = (p) => menungguQris(p) && !!MIDTRANS_CLIENT_KEY && !!p.snapToken;
-let sudahEmbed = false, timerCek = null;
+const BATAS_QRIS_MS = 15 * 60 * 1000;
+let sudahEmbed = false, timerCek = null, timerMundur = null, sedangRedirectExpired = false;
+
+function qrisDeadlineMs(p) {
+  if (!p) return null;
+  if (p.waktuKadaluarsa) {
+    const t = Date.parse(p.waktuKadaluarsa);
+    if (!isNaN(t)) return t;
+  }
+  if (p.tanggal) {
+    const t = Date.parse(p.tanggal);
+    if (!isNaN(t)) return t + BATAS_QRIS_MS;
+  }
+  return null;
+}
+
+function fmtSisaDetik(sisaDetik) {
+  const m = String(Math.floor(sisaDetik / 60)).padStart(2, "0");
+  const s = String(sisaDetik % 60).padStart(2, "0");
+  return m + ":" + s;
+}
+
+async function handleQrisExpired() {
+  if (sedangRedirectExpired) return;
+  sedangRedirectExpired = true;
+  berhentiCek();
+  try { sessionStorage.removeItem("keranjang_dipilih"); } catch (_) {}
+  await syncStatusDariMidtrans();
+  try { await K.segarkanBadge(); } catch (_) {}
+  K.toast("Waktu pembayaran QRIS (15 menit) telah habis. Silakan pilih produk ulang di Katalog Produk.", "error");
+  setTimeout(() => { location.replace("katalog-pembeli.html"); }, 1200);
+}
+
+function updateTimerQris() {
+  const timerEl = $("qris-timer");
+  if (!pesanan || !menungguQris(pesanan)) {
+    if (timerEl) timerEl.hidden = true;
+    return;
+  }
+  const deadline = qrisDeadlineMs(pesanan);
+  if (!deadline) return;
+  const sisaMs = deadline - Date.now();
+  if (sisaMs <= 0) {
+    if (timerEl) { timerEl.textContent = "Waktu habis (00:00)"; timerEl.hidden = false; }
+    handleQrisExpired();
+    return;
+  }
+  if (timerEl) {
+    timerEl.textContent = "· Sisa waktu bayar " + fmtSisaDetik(Math.ceil(sisaMs / 1000));
+    timerEl.hidden = false;
+  }
+}
 
 function muatSnap() {
   return new Promise((ok, gagal) => {
@@ -84,6 +136,7 @@ async function tampilQris() {
   if (!bisaEmbed(pesanan)) { panel.hidden = true; $("snap-container").replaceChildren(); return; }
   panel.hidden = false;
   $("qris-total").textContent = K.rupiah(pesanan.total);
+  updateTimerQris();
   if (sudahEmbed) return;
   sudahEmbed = true;
   try {
@@ -96,7 +149,7 @@ async function tampilQris() {
         await cekStatus();
       },
       onPending: cekStatus,
-      onError: function () {},
+      onError: cekStatus,
       onClose: function () {}
     });
   } catch (_) {
@@ -127,6 +180,10 @@ async function cekStatus() {
     if (!baru) return;
     const tadiMenunggu = menungguQris(pesanan);
     pesanan = baru;
+    if (qrisKedaluwarsa(baru)) {
+      handleQrisExpired();
+      return;
+    }
     if (!menungguQris(baru)) {
       berhentiCek();
       if (tadiMenunggu && baru.statusBayar !== "Menunggu Pembayaran") K.toast(MSG_BAYAR_OK, "success");
@@ -134,8 +191,16 @@ async function cekStatus() {
     }
   } catch (_) { /* coba lagi pada pemeriksaan berikutnya */ }
 }
-function mulaiCek() { if (!timerCek && menungguQris(pesanan)) timerCek = setInterval(cekStatus, JEDA_CEK); }
-function berhentiCek() { if (timerCek) { clearInterval(timerCek); timerCek = null; } }
+function mulaiCek() {
+  if (!menungguQris(pesanan)) return;
+  updateTimerQris();
+  if (!timerMundur) timerMundur = setInterval(updateTimerQris, 1000);
+  if (!timerCek) timerCek = setInterval(cekStatus, JEDA_CEK);
+}
+function berhentiCek() {
+  if (timerCek) { clearInterval(timerCek); timerCek = null; }
+  if (timerMundur) { clearInterval(timerMundur); timerMundur = null; }
+}
 
 function kv(label, nilai, badge) {
   const d = el("div");
@@ -240,6 +305,12 @@ $("m-iya").addEventListener("click", async () => {
   try {
     pesanan = await P.detail(idPesanan);
     if (!pesanan) return;
+    const deadline = qrisDeadlineMs(pesanan);
+    if (qrisKedaluwarsa(pesanan) || (menungguQris(pesanan) && deadline && Date.now() >= deadline)) {
+      render();
+      await handleQrisExpired();
+      return;
+    }
     render();
     mulaiCek();
   } catch (err) {

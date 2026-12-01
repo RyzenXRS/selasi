@@ -9,7 +9,40 @@
 .btn-ghost{background:transparent;color:#2f5230;box-shadow:inset 0 0 0 2px #2f5230}.btn-ghost:hover{background:#dde8b0}
 .btn:focus-visible,input:focus-visible{outline:3px solid #8fbf4d;outline-offset:2px}
 
-.bar-top{display:flex;justify-content:flex-end;margin-bottom:18px}
+.bar-top{display:flex;flex-direction:column;align-items:stretch;gap:14px;margin-bottom:18px}
+.bar-top > #btn-add{align-self:flex-end}
+.week-card{background:#fff;border:1px solid #e3ebc6;border-radius:20px;padding:14px 16px;box-shadow:0 6px 18px rgba(49,87,44,.06)}
+.week-row{display:flex;align-items:center;gap:6px}
+.btn-nav{width:34px;height:34px;flex-shrink:0;border-radius:50%;border:0;background:transparent;color:#31572C;display:grid;place-items:center;cursor:pointer;transition:background .15s,color .15s,transform .12s}
+.btn-nav svg{width:20px;height:20px}
+.btn-nav:hover:not(:disabled){background:#eef3d8}
+.btn-nav:active:not(:disabled){transform:scale(.92)}
+.btn-nav:disabled{opacity:.3;cursor:not-allowed}
+.btn-nav:focus-visible{outline:3px solid #8fbf4d;outline-offset:2px}
+.week-days{flex:1;min-width:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;align-items:start}
+.day-col{display:flex;flex-direction:column;align-items:center;gap:6px}
+.day-btn{width:100%;max-width:56px;padding:10px 4px 11px;border:0;border-radius:16px;background:transparent;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font-family:inherit;transition:background .18s,color .18s,transform .15s,box-shadow .18s}
+.day-btn:hover:not(.active){background:#f4f7e6}
+.day-btn:active{transform:scale(.95)}
+.day-btn:focus-visible{outline:3px solid #8fbf4d;outline-offset:2px}
+.day-name{font-size:.7rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#809170;line-height:1.2}
+.day-num{font-size:1.05rem;font-weight:700;color:#1f3a22;line-height:1.25}
+.day-btn.active{background:#31572C;box-shadow:0 8px 18px rgba(49,87,44,.25)}
+.day-btn.active .day-name{color:rgba(236,243,158,.86)}
+.day-btn.active .day-num{color:#fff}
+.day-dot{width:6px;height:6px;border-radius:50%;background:#4F772D;opacity:0;transform:scale(.5);transition:opacity .18s,transform .18s}
+.day-col.is-selected .day-dot{opacity:1;transform:scale(1)}
+.todo-item.readonly label{cursor:default}
+.todo-item.readonly:hover{transform:none;box-shadow:none;border-color:#e3ebc6}
+@media (max-width:520px){
+  .week-card{padding:12px 8px 14px}
+  .week-row{gap:2px}
+  .btn-nav{width:28px;height:28px}
+  .btn-nav svg{width:17px;height:17px}
+  .day-btn{padding:8px 2px 9px;border-radius:13px}
+  .day-name{font-size:.62rem}
+  .day-num{font-size:.95rem}
+}
 
 .panel{background:#fff;border:1px solid #e3ebc6;border-radius:20px;padding:24px;margin-bottom:22px}
 .panel-title{margin:0 0 14px;font-size:1.15rem;color:#2f5230}

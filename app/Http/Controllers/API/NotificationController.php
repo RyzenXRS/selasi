@@ -21,7 +21,7 @@ class NotificationController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        if (in_array(strtoupper((string) $user->peran), ['PEMBUDIDAYA', 'CULTIVATOR'], true)) {
+        if (in_array(strtoupper((string) ($user->role ?? $user->peran ?? '')), ['PEMBUDIDAYA', 'CULTIVATOR'], true)) {
             $this->reminderService->syncForCultivator($user->id_pengguna);
         }
 

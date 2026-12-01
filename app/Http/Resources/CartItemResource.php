@@ -25,6 +25,8 @@ class CartItemResource extends JsonResource
             'quantity'          => $qty,
             'harga_satuan'      => $harga,
             'price'             => $harga,
+            'satuan'            => $this->produk?->satuan ?: 'kg',
+            'unit'              => $this->produk?->satuan ?: 'kg',
             'subtotal'          => round($qty * $harga, 2),
             'created_at'        => $this->created_at?->toIso8601String(),
         ];

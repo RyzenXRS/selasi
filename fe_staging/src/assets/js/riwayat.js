@@ -306,34 +306,34 @@ function showDetail(id) {
   const umur = daysBetween(tanam);
   const fList = [];
 
-  // 1. Fase Semai (awal s/d 14 hari)
+  // 1. Fase Semai (1 s/d 14 hari)
   const tglSelesaiSemai = addDays(tanam, 14);
-  const lewatSemai = umur >= 14;
+  const lewatSemai = umur >= 15;
   fList.push({
     urutan: 1,
     nama: "Semai",
     mulai: tanam,
     selesai: lewatSemai ? tglSelesaiSemai : "",
-    lama: lewatSemai ? "14 hari (awal s/d 14 hari)" : `${Math.max(1, umur)} hari (target 14 hari)`,
+    lama: lewatSemai ? "14 hari (1 s/d 14 hari)" : `${Math.max(1, umur)} hari (target 14 hari)`,
   });
 
   // 2. Fase Peremajaan (hari ke-15 s/d 21)
-  if (umur >= 14) {
-    const tglMulaiPeremajaan = tglSelesaiSemai;
+  if (umur >= 15) {
+    const tglMulaiPeremajaan = addDays(tanam, 15);
     const tglSelesaiPeremajaan = addDays(tanam, 21);
-    const lewatPeremajaan = umur >= 21;
+    const lewatPeremajaan = umur >= 22;
     fList.push({
       urutan: 2,
       nama: "Peremajaan",
       mulai: tglMulaiPeremajaan,
       selesai: lewatPeremajaan ? tglSelesaiPeremajaan : "",
-      lama: lewatPeremajaan ? "Sampai 21 hari (hari ke-15 s/d 21)" : `Hari ke-${umur} (target sampai 21 hari)`,
+      lama: lewatPeremajaan ? "7 hari (hari ke-15 s/d 21)" : `Hari ke-${umur} (target sampai 21 hari)`,
     });
   }
 
-  // 3. Fase Pendewasaan (hari ke-22 s/d panen 45-55 hari)
-  if (umur >= 21) {
-    const tglMulaiPendewasaan = addDays(tanam, 21);
+  // 3. Fase Pendewasaan (hari ke-22 s/d panen menyesuaikan AI)
+  if (umur >= 22) {
+    const tglMulaiPendewasaan = addDays(tanam, 22);
     const tglPanen = b.panen?.tanggal_panen || "";
     let lamaPendewasaan;
     if (tglPanen) {
@@ -374,6 +374,7 @@ function showDetail(id) {
   ] : []);
 
   showOnly("detail");
+  document.querySelector(".page")?.scrollTo({ top: 0 });
   window.scrollTo({ top: 0 });
 }
 
@@ -391,10 +392,34 @@ const TX_PATH = (typeof ENDPOINTS !== "undefined" && ENDPOINTS.riwayatTransaksi)
 
 function mapOrderToTx(p) {
   if (!p) return {};
-  const item = (p.detail_pesanan && p.detail_pesanan[0]) || (p.items && p.items[0]) || {};
-  const jml = Number(item.jumlah || p.jumlah_produk || 1);
-  const harga = Number(item.harga_satuan || p.harga_produk || 15000);
-  const total = Number(p.total_pembayaran || p.total_harga || (jml * harga));
+  const rawItems = (Array.isArray(p.detail_pesanan) && p.detail_pesanan.length)
+    ? p.detail_pesanan
+    : (Array.isArray(p.items) ? p.items : []);
+  const items = rawItems.length
+    ? rawItems.map((it) => {
+        const jml = Number(it.jumlah ?? it.quantity ?? 1);
+        const harga = Number(it.harga_satuan ?? it.price ?? 15000);
+        return {
+          id_produk: it.id_produk ?? it.product_id ?? null,
+          nama_produk: it.nama_produk || it.product_name || p.nama_produk || "Selada Hijau Segar",
+          jumlah: jml,
+          harga_satuan: harga,
+          subtotal: Number(it.subtotal ?? (jml * harga)),
+          satuan: it.satuan || it.unit || p.satuan || "kg",
+        };
+      })
+    : [{
+        id_produk: p.id_produk ?? null,
+        nama_produk: p.nama_produk || "Selada Hijau Segar",
+        jumlah: Number(p.jumlah_produk || 1),
+        harga_satuan: Number(p.harga_produk || 15000),
+        subtotal: Number(p.total_pembayaran || p.total_harga || (Number(p.jumlah_produk || 1) * Number(p.harga_produk || 15000))),
+        satuan: p.satuan || "kg",
+      }];
+  const item = items[0];
+  const jml = item.jumlah;
+  const harga = item.harga_satuan;
+  const total = Number(p.total_pembayaran || p.total_harga || items.reduce((s, x) => s + Number(x.subtotal || 0), 0));
   const bayar = p.pembayaran?.status_pembayaran || p.status_pembayaran || "Belum Dibayar";
   return {
     id_pesanan: p.id_pesanan || p.id,
@@ -402,10 +427,12 @@ function mapOrderToTx(p) {
     nomor_pesanan: p.nomor_pesanan || ("ORD-" + String(p.id_pesanan || p.id).padStart(3, "0")),
     tanggal_pesanan: p.tanggal_pesanan,
     nama_pembeli: p.nama_pembeli || p.pembeli?.nama || p.buyer?.name || "-",
-    nama_produk: item.nama_produk || p.nama_produk || "Selada Hijau Segar",
+    nama_produk: items.map((it) => it.nama_produk).join(", "),
     jumlah_produk: jml,
     harga_produk: harga,
     subtotal_produk: Number(item.subtotal || (jml * harga)),
+    satuan: item.satuan || "kg",
+    items,
     total_pembayaran: total,
     metode_pembayaran: p.metode_pembayaran || "-",
     status_pembayaran: bayar,

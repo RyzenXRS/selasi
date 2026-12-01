@@ -11,6 +11,16 @@ class ProductRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('satuan') && is_string($this->input('satuan'))) {
+            $this->merge(['satuan' => strtolower(trim($this->input('satuan')))]);
+        }
+        if ($this->has('unit') && is_string($this->input('unit'))) {
+            $this->merge(['unit' => strtolower(trim($this->input('unit')))]);
+        }
+    }
+
     public function rules(): array
     {
         $isUpdate = $this->isMethod('PUT') || $this->isMethod('PATCH');
@@ -26,8 +36,18 @@ class ProductRequest extends FormRequest
             'image'         => ['nullable'],
             'status_produk' => ['nullable'],
             'status'        => ['nullable'],
-            'jumlah_stok'   => ['nullable', 'numeric', 'min:0'],
-            'stock'         => ['nullable', 'numeric', 'min:0'],
+            'jumlah_stok'           => ['nullable', 'numeric', 'min:0'],
+            'stock'                 => ['nullable', 'numeric', 'min:0'],
+            // Jadwal pengambilan per produk
+            'jadwal_pengambilan'    => ['nullable', 'array'],
+            'jadwal_pengambilan.*.tanggal' => ['nullable', 'date_format:Y-m-d'],
+            'jadwal_pengambilan.*.jam'     => ['nullable', 'array'],
+            'jadwal_pengambilan.*.jam.*'   => ['nullable', 'date_format:H:i'],
+            // Field lama (compat)
+            'tanggal_pengambilan'   => ['nullable', 'date_format:Y-m-d'],
+            'jam_pengambilan'       => ['nullable', 'date_format:H:i'],
+            'satuan'                => ['nullable', 'string', 'in:kg,pcs'],
+            'unit'                  => ['nullable', 'string', 'in:kg,pcs'],
         ];
     }
 }

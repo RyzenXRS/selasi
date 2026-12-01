@@ -46,11 +46,15 @@ class DashboardService
         $totalStock = Stok::whereHas('produk', fn($q) => $q->where('id_pembudidaya', $userId))->sum('jumlah_stok');
 
         // Pesanan masuk
-        $incomingOrdersCount = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))
+        $incomingOrdersCount = Pesanan::whereHas('detailPesanan', fn($q) => $q
+            ->where('id_pembudidaya_snapshot', $userId)
+            ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)))
             ->whereIn('status_pesanan', [Pesanan::STATUS_MENUNGGU_PEMBAYARAN, Pesanan::STATUS_DIBAYAR, Pesanan::STATUS_DIPROSES, Pesanan::STATUS_SIAP_DIAMBIL])
             ->count();
 
-        $totalRevenue = Pesanan::whereHas('detailPesanan.produk', fn($q) => $q->where('id_pembudidaya', $userId))
+        $totalRevenue = Pesanan::whereHas('detailPesanan', fn($q) => $q
+            ->where('id_pembudidaya_snapshot', $userId)
+            ->orWhereHas('produk', fn($product) => $product->where('id_pembudidaya', $userId)))
             ->where('status_pesanan', Pesanan::STATUS_SELESAI)
             ->sum('total_harga');
 

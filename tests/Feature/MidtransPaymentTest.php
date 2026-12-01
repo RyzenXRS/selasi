@@ -200,4 +200,43 @@ class MidtransPaymentTest extends TestCase
         $response->assertStatus(400)
             ->assertJsonPath('success', false);
     }
+
+    public function test_qris_order_expires_after_15_minutes_and_cart_stays_empty(): void
+    {
+        $this->actingAs($this->buyer, 'sanctum')
+            ->postJson('/api/v1/keranjang', [
+                'id_produk' => $this->product->id_produk,
+                'jumlah'    => 2,
+            ])->assertStatus(201);
+
+        $checkout = $this->actingAs($this->buyer, 'sanctum')
+            ->postJson('/api/v1/pesanan/checkout', [
+                'metode_pembayaran' => 'QRIS',
+            ])->assertStatus(201);
+
+        $orderId = $checkout->json('data.id_pesanan');
+
+        // Produk hilang dari keranjang saat checkout
+        $this->assertDatabaseMissing('item_keranjang', [
+            'id_produk' => $this->product->id_produk,
+        ]);
+        $this->assertEquals(18, Stok::where('id_produk', $this->product->id_produk)->value('jumlah_stok'));
+
+        // Simulasikan lebih dari 15 menit berlalu
+        Pembayaran::where('id_pesanan', $orderId)->update([
+            'waktu_kadaluarsa' => now()->subMinute(),
+        ]);
+
+        $this->actingAs($this->buyer, 'sanctum')
+            ->getJson('/api/v1/pesanan/' . $orderId)
+            ->assertOk()
+            ->assertJsonPath('data.status_pesanan', Pesanan::STATUS_DIBATALKAN)
+            ->assertJsonPath('data.pembayaran.status_pembayaran', Pembayaran::STATUS_KADALUARSA);
+
+        // Stok kembali ke 20 dan keranjang tetap kosong
+        $this->assertEquals(20, Stok::where('id_produk', $this->product->id_produk)->value('jumlah_stok'));
+        $this->assertDatabaseMissing('item_keranjang', [
+            'id_produk' => $this->product->id_produk,
+        ]);
+    }
 }

@@ -86,7 +86,7 @@ const Keranjang = (function () {
       stok: Number(p.stok ?? p.jumlah_stok ?? p.stock ?? 0),
       foto: p.foto_produk ?? p.foto ?? p.gambar ?? null,
       deskripsi: p.deskripsi ?? p.description ?? "",
-      rating: p.rating ?? p.rata_rata_rating ?? p.average_rating ?? p.avg_rating ?? null,
+      rating: p.rating ?? p.rata_rata_rating ?? p.average_rating ?? p.avg_rating ?? p.rating_avg ?? null,
       jumlahUlasan: p.jumlah_ulasan ?? p.total_ulasan ?? p.reviews_count ?? p.total_reviews ?? null,
       // Jadwal pengambilan yang diisi Pembudidaya pada produk (UC22), dipakai di Checkout (UC45)
       tanggalPengambilan: String(p.tanggal_pengambilan ?? "").slice(0, 10),

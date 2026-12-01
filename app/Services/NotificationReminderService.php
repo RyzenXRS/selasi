@@ -32,7 +32,7 @@ class NotificationReminderService
      */
     public function syncAll(): int
     {
-        $cultivatorIds = Pengguna::whereIn('peran', ['PEMBUDIDAYA', 'pembudidaya', 'cultivator'])
+        $cultivatorIds = Pengguna::whereIn('role', ['PEMBUDIDAYA', 'pembudidaya', 'cultivator'])
             ->pluck('id_pengguna');
 
         foreach ($cultivatorIds as $id) {
@@ -83,22 +83,36 @@ class NotificationReminderService
 
     private function syncPhaseReminders(int $userId, Carbon $today): void
     {
-        $todayStr = $today->toDateString();
+        // Jadwal durasi fase (hari): Semai=14 (pindah ke Peremajaan), Peremajaan=7 s/d hari ke-21 (pindah ke Pendewasaan)
+        // Pengingat dikirim H-3, H-2, H-1, dan Hari H tanpa prefix "H-N"
 
-        $phasesToday = PerpindahanFase::with(['pengelolaan', 'fase'])
-            ->whereHas('pengelolaan', function ($q) use ($userId) {
-                $q->where('id_pembudidaya', $userId)
-                  ->where('status', Pengelolaan::STATUS_AKTIF);
-            })
-            ->where(function ($q) use ($todayStr) {
-                $q->whereDate('tanggal_mulai', $todayStr)
-                  ->orWhereDate('tanggal_selesai', $todayStr);
-            })
+        $batchList = Pengelolaan::where('id_pembudidaya', $userId)
+            ->where('status', Pengelolaan::STATUS_AKTIF)
+            ->with(['perpindahanFase.fase', 'panen'])
             ->get();
 
-        foreach ($phasesToday as $phase) {
-            $batch = $phase->pengelolaan;
-            if (!$batch) {
+        foreach ($batchList as $batch) {
+            if ($batch->panen->isNotEmpty() || !$batch->tanggal_tanam) {
+                continue;
+            }
+
+            $umur = (int) Carbon::parse($batch->tanggal_tanam)->startOfDay()->diffInDays($today->copy()->startOfDay(), false);
+            if ($umur < 0) {
+                continue;
+            }
+
+            // Hitung fase tujuan dan sisa hari sesuai jadwal tanam (Semai 1-14 hari -> pindah hari ke-15, Peremajaan 15-21 hari -> pindah hari ke-22)
+            $faseTujuan = null;
+            $sisa = null;
+            if ($umur <= 15) {
+                $faseTujuan = 'Peremajaan';
+                $sisa = 15 - $umur;
+            } elseif ($umur <= 22) {
+                $faseTujuan = 'Pendewasaan';
+                $sisa = 22 - $umur;
+            }
+
+            if ($faseTujuan === null || !in_array($sisa, [3, 2, 1, 0], true)) {
                 continue;
             }
 
@@ -106,17 +120,33 @@ class NotificationReminderService
                 continue;
             }
 
-            $namaFase = $phase->fase?->nama_fase ?? 'fase berikutnya';
-            $isHariSelesai = $phase->tanggal_selesai && $phase->tanggal_selesai->toDateString() === $todayStr;
-            $pesan = $isHariSelesai
-                ? "Hari-H pindah fase! Batch {$batch->kode_pengelolaan} dijadwalkan menyelesaikan fase {$namaFase} hari ini ({$today->format('d/m/Y')}). Segera periksa dan lanjutkan ke fase berikutnya."
-                : "Hari-H pindah fase! Batch {$batch->kode_pengelolaan} memasuki fase {$namaFase} hari ini ({$today->format('d/m/Y')}).";
+            $kode = $batch->kode_pengelolaan ?: ('#' . $batch->id_pengelolaan);
+            $isiPesan = $sisa === 0
+                ? "{$kode}: Hari ini waktunya pindah ke fase {$faseTujuan}."
+                : "{$kode}: {$sisa} hari lagi waktunya pindah ke fase {$faseTujuan}.";
+
+            $existingReminder = Notifikasi::where('id_pengguna', $userId)
+                ->where('id_pengelolaan', $batch->id_pengelolaan)
+                ->where('jenis_notifikasi', Notifikasi::JENIS_PENGINGAT_FASE)
+                ->orderByDesc('waktu_notifikasi')
+                ->first();
+
+            if ($existingReminder) {
+                if ($existingReminder->isi_notifikasi !== $isiPesan) {
+                    $existingReminder->update([
+                        'isi_notifikasi'   => $isiPesan,
+                        'status_dibaca'    => false,
+                        'waktu_notifikasi' => Carbon::now(),
+                    ]);
+                }
+                continue;
+            }
 
             Notifikasi::create([
                 'id_pengguna'      => $userId,
                 'id_pengelolaan'   => $batch->id_pengelolaan,
                 'jenis_notifikasi' => Notifikasi::JENIS_PENGINGAT_FASE,
-                'isi_notifikasi'   => $pesan,
+                'isi_notifikasi'   => $isiPesan,
                 'status_dibaca'    => false,
                 'waktu_notifikasi' => Carbon::now(),
             ]);
@@ -129,10 +159,12 @@ class NotificationReminderService
             return;
         }
 
+        ToDo::ensureDailyTasksForDate($userId, $today);
+
         $pendingTodos = ToDo::where('id_pembudidaya', $userId)
             ->where('status', false)
-            ->whereDate('tanggal_tugas', '<=', $today->toDateString())
-            ->orderBy('tanggal_tugas', 'asc')
+            ->whereDate('tanggal_tugas', $today->toDateString())
+            ->orderBy('id_todo', 'asc')
             ->get();
 
         if ($pendingTodos->isEmpty()) {
@@ -220,18 +252,22 @@ class NotificationReminderService
             }
         }
 
-        $dbMonthly = DB::table('detail_pesanan')
+        $dbRows = DB::table('detail_pesanan')
             ->join('pesanan', 'detail_pesanan.id_pesanan', '=', 'pesanan.id_pesanan')
-            ->join('produk', 'detail_pesanan.id_produk', '=', 'produk.id_produk')
+            ->leftJoin('produk', 'detail_pesanan.id_produk', '=', 'produk.id_produk')
             ->where('pesanan.status_pesanan', 'SELESAI')
-            ->where('produk.id_pembudidaya', $userId)
-            ->selectRaw("DATE_FORMAT(pesanan.tanggal_pesanan, '%Y-%m') as periode, SUM(detail_pesanan.jumlah) as total_kg")
-            ->groupBy('periode')
-            ->orderBy('periode', 'asc')
+            ->where(function ($q) use ($userId) {
+                $q->where('detail_pesanan.id_pembudidaya_snapshot', $userId)
+                    ->orWhere('produk.id_pembudidaya', $userId);
+            })
+            ->select(['pesanan.tanggal_pesanan', 'detail_pesanan.jumlah'])
             ->get();
 
-        foreach ($dbMonthly as $row) {
-            $merged[$row->periode] = ($merged[$row->periode] ?? 0) + (float) $row->total_kg;
+        foreach ($dbRows as $row) {
+            if (!empty($row->tanggal_pesanan)) {
+                $periode = Carbon::parse($row->tanggal_pesanan)->format('Y-m');
+                $merged[$periode] = ($merged[$periode] ?? 0) + (float) $row->jumlah;
+            }
         }
 
         ksort($merged);

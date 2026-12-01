@@ -69,6 +69,8 @@ button.btn-checkout:disabled { opacity:.55; cursor:not-allowed; }
 /* Detail pesanan */
 .detail-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
 .detail-head h2 { margin:0; }
+.info-produk { padding-bottom:14px; margin-bottom:8px; border-bottom:1.5px solid #e3ebc6; }
+.qris-timer { display:inline-block; margin-left:6px; font-weight:600; color:#b3321b; font-size:.88rem; }
 /* Informasi pesanan: satu daftar rapi (label kiri, nilai kanan), tanpa kartu per baris */
 .kv { display:block; margin:0; }
 .kv div { display:flex; justify-content:space-between; align-items:center; gap:16px; padding:13px 2px; border-bottom:1px solid #eef3d8; }

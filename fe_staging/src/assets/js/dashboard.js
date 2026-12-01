@@ -13,7 +13,7 @@ const FASE = {
 const PH_MIN = 5.5, PH_MAX = 6.5;
 const BATAS_HARI_PINDAH = 2;
 const MS_HARI = 86400000;
-const toDate = (s) => new Date(s + "T00:00:00");
+const toDate = (s) => new Date(String(s).slice(0, 10) + "T00:00:00");
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const daysBetween = (s) => Math.max(0, Math.round((today() - toDate(s)) / MS_HARI));
 
@@ -37,29 +37,44 @@ function el(tag, className, text) {
 
 // ---------- Mapping data batch dari BE ----------
 // BE mengirim CultivationBatchResource dengan perpindahan_fase (PhaseHistoryResource[])
+// Samakan aturan fase dengan budidaya.js: Semai (< 14 hari), Peremajaan (14 - 20 hari), Pendewasaan (>= 21 hari), Panen (sudah dipanen).
+function normalisasiUrutanFase(terakhir) {
+  if (!terakhir) return null;
+  const urutan = Number(terakhir.fase?.urutan_fase ?? terakhir.urutan_fase ?? 0);
+  if (urutan >= 1 && urutan <= 4) return urutan;
+  const nama = String(terakhir.fase?.nama_fase ?? terakhir.nama_fase ?? "").toLowerCase();
+  if (nama.includes("semai")) return 1;
+  if (nama.includes("peremajaan") || nama.includes("vegetatif")) return 2;
+  if (nama.includes("pendewasaan")) return 3;
+  if (nama.includes("panen")) return 4;
+  const id = Number(terakhir.id_fase ?? 0);
+  return id >= 1 && id <= 4 ? id : null;
+}
+
 function mapBatch(b) {
   const tanam = b.tanggal_tanam || b.seed_date;
-  const hasPanen = Array.isArray(b.panen) && b.panen.length > 0;
+  const hasPanen = (Array.isArray(b.panen) && b.panen.length > 0) || Boolean(b.panen && b.panen.id_panen);
   const umurHari = tanam ? daysBetween(tanam) : 0;
 
-  // Fase otomatis sesuai umur dan panen
+  // Fase utama mengikuti umur tanaman & status panen (sama dengan budidaya.js)
   let idFase = 1;
   if (hasPanen) {
-    idFase = 4; // Panen
+    idFase = 4; // Panen (Sudah Dipanen)
   } else if (umurHari <= UMUR_SEMAI) {
-    idFase = 1; // 0 - 14 hari: Semai
+    idFase = 1; // 1 - 14 hari: Semai
   } else if (umurHari <= UMUR_PEREMAJAAN) {
     idFase = 2; // 15 - 21 hari: Peremajaan
   } else {
-    idFase = 3; // > 21 hari: Pendewasaan
+    idFase = 3; // >= 22 hari: Pendewasaan
   }
 
-  // Jika ada perpindahan_fase tercatat lebih tinggi, gunakan yang lebih tinggi
+  // Jika ada perpindahan_fase tercatat dengan urutan 1..3 yang lebih tinggi, pakai yang lebih tinggi
   const faseArr = b.perpindahan_fase || [];
   const sorted = [...faseArr].sort((a, c) => (a.tanggal_mulai || "").localeCompare(c.tanggal_mulai || ""));
   const terakhir = sorted[sorted.length - 1];
-  if (!hasPanen && terakhir && terakhir.id_fase > idFase) {
-    idFase = terakhir.id_fase;
+  const urutanTercatat = normalisasiUrutanFase(terakhir);
+  if (!hasPanen && urutanTercatat && urutanTercatat < 4 && urutanTercatat > idFase) {
+    idFase = urutanTercatat;
   }
 
   const info = FASE[idFase] || FASE[1];
@@ -75,7 +90,7 @@ function mapBatch(b) {
     status = "Perlu Diperhatikan";
   } else if (idFase === 3 && umurHari >= 43) {
     status = "Mendekati Panen";
-  } else if ((idFase === 1 && umurHari >= 12) || (idFase === 2 && umurHari >= 19)) {
+  } else if ((idFase === 1 && umurHari >= 11) || (idFase === 2 && umurHari >= 18)) {
     status = "Mendekati Perpindahan Fase";
   }
 
@@ -145,12 +160,7 @@ async function fetchProduk() {
 let batches = [];
 
 const aktif = () => batches.filter((b) => b.status !== STATUS_AKHIR);
-const jumlahFase = (id) => {
-  if (id === 4) {
-    return batches.filter((b) => b.id_fase === 4 || b.hasPanen || b.status === STATUS_AKHIR).length;
-  }
-  return aktif().filter((b) => b.id_fase === id).length;
-};
+const jumlahFase = (id) => aktif().filter((b) => b.id_fase === id).length;
 
 // ---------- Tampilan ----------
 const fmtAngka = (n, maxDesimal) => Number(n).toLocaleString("id-ID", { maximumFractionDigits: maxDesimal });
@@ -190,12 +200,50 @@ function renderStok(list, pesanKosong) {
   });
 }
 
-// ---------- Mulai ----------
-(async function init() {
+function sapaanWaktu() {
+  const jam = new Date().getHours();
+  if (jam >= 4 && jam < 11) return "Selamat pagi";
+  if (jam >= 11 && jam < 15) return "Selamat siang";
+  if (jam >= 15 && jam < 18) return "Selamat sore";
+  return "Selamat malam";
+}
+
+async function muatSapaan() {
+  let nama = "";
   try {
     const user = JSON.parse(localStorage.getItem("user") || "{}");
     $("user-email").textContent = user.email || "";
+    nama = String(user.nama || user.name || "").trim();
   } catch (_) {}
+
+  if (!nama && typeof USE_MOCK !== "undefined" && !USE_MOCK && typeof apiFetch === "function") {
+    try {
+      const res = await apiFetch(ENDPOINTS.profil || "/profile");
+      if (res && res.ok) {
+        const json = await res.json();
+        const u = json.data ?? json.user ?? json;
+        nama = String(u.nama || u.name || "").trim();
+        if (nama) {
+          const cur = JSON.parse(localStorage.getItem("user") || "{}");
+          localStorage.setItem("user", JSON.stringify({ ...cur, nama }));
+          if (typeof window.refreshSidebarUser === "function") window.refreshSidebarUser();
+        }
+      }
+    } catch (_) {}
+  }
+
+  const g = $("greeting");
+  if (g) {
+    g.textContent = "";
+    const dot = el("span", "greet-dot");
+    dot.setAttribute("aria-hidden", "true");
+    g.append(dot, document.createTextNode(sapaanWaktu() + ", " + (nama || "Pembudidaya") + "!"));
+  }
+}
+
+// ---------- Mulai ----------
+(async function init() {
+  muatSapaan();
   $("btn-logout").addEventListener("click", logout);
 
   renderBatch(false);

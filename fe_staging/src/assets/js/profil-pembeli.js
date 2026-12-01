@@ -221,7 +221,20 @@ $("edit").addEventListener("submit", async (e) => {
         u.foto_profil = profile.foto_profil;
       }
       localStorage.setItem("user", JSON.stringify(u));
-      $("user-email").textContent = profile.email;
+      if (typeof window.refreshSidebarUser === "function") window.refreshSidebarUser();
+      const pp = document.querySelector(".pp-profil");
+      if (pp) {
+        pp.replaceChildren();
+        const url = fotoUrl(u.foto_profil);
+        if (url) {
+          const img = document.createElement("img");
+          img.alt = ""; img.src = url;
+          img.addEventListener("error", () => { img.remove(); pp.textContent = inisial(u.nama); });
+          pp.appendChild(img);
+        } else {
+          pp.textContent = inisial(u.nama);
+        }
+      }
     } catch (_) {}
 
     renderView();

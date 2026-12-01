@@ -38,14 +38,14 @@ class MidtransService
         $itemDetails = [];
         $firstCultivatorId = null;
         foreach ($pesanan->detailPesanan as $item) {
-            if (!$firstCultivatorId && $item->produk) {
-                $firstCultivatorId = $item->produk->id_pembudidaya;
+            if (!$firstCultivatorId) {
+                $firstCultivatorId = $item->id_pembudidaya_snapshot ?? $item->produk?->id_pembudidaya;
             }
             $itemDetails[] = [
-                'id'       => (string) $item->id_produk,
+                'id'       => (string) ($item->id_produk ?? $item->id_detail_pesanan),
                 'price'    => (int) round($item->harga_satuan),
                 'quantity' => (int) $item->jumlah,
-                'name'     => mb_substr($item->produk?->nama_produk ?? 'Produk Selada', 0, 50),
+                'name'     => mb_substr($item->produk?->nama_produk ?? $item->nama_produk_snapshot ?? 'Produk Selada', 0, 50),
             ];
         }
 
@@ -62,6 +62,11 @@ class MidtransService
                 'phone'      => $pesanan->pembeli?->no_telepon ?? '08123456789',
             ],
             'item_details' => $itemDetails,
+            'expiry' => [
+                'start_time' => Carbon::now()->format('Y-m-d H:i:s O'),
+                'unit'       => 'minutes',
+                'duration'   => 15,
+            ],
         ];
 
         try {
@@ -77,7 +82,7 @@ class MidtransService
                     'order_id_gateway'     => $orderIdGateway,
                     'snap_token'           => $transaction->token ?? null,
                     'redirect_url'         => $transaction->redirect_url ?? null,
-                    'waktu_kadaluarsa'     => Carbon::now()->addHours(24),
+                    'waktu_kadaluarsa'     => Carbon::now()->addMinutes(15),
                 ]
             );
 
@@ -132,7 +137,9 @@ class MidtransService
                 $pesanan->status_pesanan = Pesanan::STATUS_DIBATALKAN;
 
                 foreach ($pesanan->detailPesanan as $item) {
-                    Stok::where('id_produk', $item->id_produk)->increment('jumlah_stok', $item->jumlah);
+                    if ($item->id_produk) {
+                        Stok::where('id_produk', $item->id_produk)->increment('jumlah_stok', $item->jumlah);
+                    }
                 }
             }
 
@@ -200,7 +207,9 @@ class MidtransService
 
                 // Kembalikan stok
                 foreach ($pesanan->detailPesanan as $item) {
-                    Stok::where('id_produk', $item->id_produk)->increment('jumlah_stok', $item->jumlah);
+                    if ($item->id_produk) {
+                        Stok::where('id_produk', $item->id_produk)->increment('jumlah_stok', $item->jumlah);
+                    }
                 }
             }
 

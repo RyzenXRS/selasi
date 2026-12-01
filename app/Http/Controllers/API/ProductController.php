@@ -24,8 +24,10 @@ class ProductController extends Controller
         $products = Produk::with(['pembudidaya', 'stok', 'ulasan'])
             ->withCount('ulasan')
             ->when($request->get('search'), function ($q, $s) {
-                $q->where('nama_produk', 'like', "%{$s}%")
-                  ->orWhere('deskripsi', 'like', "%{$s}%");
+                $q->where(function ($sub) use ($s) {
+                    $sub->where('nama_produk', 'like', "%{$s}%")
+                        ->orWhere('deskripsi', 'like', "%{$s}%");
+                });
             })
             ->when($request->get('cultivator_id') || $request->get('id_pembudidaya'), function ($q) use ($request) {
                 $q->where('id_pembudidaya', $request->get('id_pembudidaya', $request->get('cultivator_id')));

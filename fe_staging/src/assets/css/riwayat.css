@@ -58,16 +58,10 @@ tbody tr:hover td{background:#f4f8d9}
 .dt-row dt{font-size:.84rem;font-weight:400;color:#6c7c5f}
 .dt-row dd{margin:0;font-size:.98rem;font-weight:500;line-height:1.55;color:#14240f;overflow-wrap:anywhere}
 
-.dt-line{list-style:none;margin:0;padding:0}
-.dt-line li{position:relative;padding:0 0 22px 28px}
-.dt-line li:last-child{padding-bottom:0}
-.dt-line li::before{content:"";position:absolute;left:0;top:5px;width:11px;height:11px;box-sizing:border-box;border-radius:50%;background:#4F772D}
-.dt-line li.now::before{background:#fff;border:2px solid #4F772D}
-.dt-line li:not(:last-child)::after{content:"";position:absolute;left:5px;top:20px;bottom:-2px;width:1px;background:#cfdca6}
-.dt-line .t{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.dt-line .t b{font-size:1rem;font-weight:600;color:#14240f}
-.dt-line .t span{font-size:.86rem;font-weight:600;color:#4F772D}
-.dt-line p{margin:3px 0 0;font-size:.88rem;color:#6c7c5f}
+.dt-hist-wrap{background:#fff;border:1px solid #e3ebc6;border-radius:16px}
+.dt-hist-wrap th{background:#f7f9e4;color:#2f5230;font-weight:600}
+.dt-hist-wrap th,.dt-hist-wrap td{padding:14px 18px;font-size:.92rem}
+.dt-hist-wrap tbody tr:hover td{background:#f7f9e4}
 
 .dt-figs{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px 28px}
 .dt-figs dt{margin-bottom:3px;font-size:.82rem;color:#6c7c5f}
@@ -86,9 +80,6 @@ tbody tr:hover td{background:#f4f8d9}
 .dt-row{animation:rFade .4s ease-out backwards}
 .dt-row:nth-child(1){animation-delay:.10s}.dt-row:nth-child(2){animation-delay:.16s}.dt-row:nth-child(3){animation-delay:.22s}
 .dt-row:nth-child(4){animation-delay:.28s}.dt-row:nth-child(5){animation-delay:.34s}.dt-row:nth-child(6){animation-delay:.40s}
-.dt-line li{animation:rUp .45s ease-out backwards}
-.dt-line li:nth-child(1){animation-delay:.25s}.dt-line li:nth-child(2){animation-delay:.38s}.dt-line li:nth-child(3){animation-delay:.51s}
-.dt-line li.now::before{animation:rPulse 1.8s ease-in-out infinite}
 .dt-figs>div{animation:rUp .4s ease-out backwards}
 .dt-figs>div:nth-child(2){animation-delay:.07s}.dt-figs>div:nth-child(3){animation-delay:.14s}.dt-figs>div:nth-child(4){animation-delay:.21s}.dt-figs>div:nth-child(5){animation-delay:.28s}
 

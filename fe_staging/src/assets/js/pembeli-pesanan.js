@@ -81,6 +81,7 @@ const Pesanan = (function () {
       jamPengambilan: String(o.jam_pengambilan ?? "").slice(0, 5),
       linkBayar: bayar?.redirect_url ?? null,
       snapToken: bayar?.snap_token ?? null,
+      waktuKadaluarsa: bayar?.waktu_kadaluarsa ?? o.payment?.expires_at ?? null,
       items,
     };
   }

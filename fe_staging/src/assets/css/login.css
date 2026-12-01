@@ -113,11 +113,12 @@ a:focus-visible { outline: 3px solid var(--moss); border-radius: 4px; }
   background: var(--grass);
   color: var(--white);
   cursor: pointer;
-  transition: background .15s;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
 }
-.btn:hover { background: var(--forest); }
+.btn:hover { background: var(--forest); transform: translateY(-1px); box-shadow: 0 10px 20px rgba(19, 42, 19, .2); }
+.btn:active { transform: translateY(0) scale(.99); }
 .btn:focus-visible { outline: 3px solid var(--moss); outline-offset: 2px; }
-.btn:disabled { background: var(--moss); cursor: wait; }
+.btn:disabled { background: var(--moss); cursor: wait; transform: none; }
 
 .alert {
   padding: 12px 14px;
@@ -126,12 +127,30 @@ a:focus-visible { outline: 3px solid var(--moss); border-radius: 4px; }
   margin-bottom: 18px;
 }
 .alert[hidden] { display: none; }
+.alert:not([hidden]) { animation: panel-fade .3s ease both; }
 .alert.error   { background: var(--error-bg); color: var(--error); }
 .alert.success { background: var(--white); color: var(--forest); border: 1px solid var(--moss); }
+
+.brand .mark, .panel form:not([hidden]) { animation: panel-fade .55s cubic-bezier(.22, 1, .36, 1) both; }
+.field input { transition: border-color .2s ease, box-shadow .2s ease, transform .18s ease; }
+.field input:focus { transform: translateY(-1px); }
+
+@keyframes panel-fade {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 /* ---------- Mobile ---------- */
 @media (max-width: 800px) {
   .layout { grid-template-columns: 1fr; }
   .brand { display: none; }
   .panel { min-height: 100vh; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
 }

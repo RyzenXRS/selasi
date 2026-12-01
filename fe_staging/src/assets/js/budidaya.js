@@ -14,7 +14,7 @@ const MS_HARI = 86400000;
 const MSG_FORMAT = "Format data tidak sesuai";
 const MSG_LENGKAP = "Data perlu dilengkapi";
 
-const toDate = (s) => new Date(s + "T00:00:00");
+const toDate = (s) => new Date(String(s).slice(0, 10) + "T00:00:00");
 const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const iso = (d) => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 const isoDaysAgo = (n) => { const d = today(); d.setDate(d.getDate() - n); return iso(d); };
@@ -22,6 +22,7 @@ const addDays = (s, n) => { const d = toDate(s); d.setDate(d.getDate() + n); ret
 const selisih = (a, b) => Math.max(0, Math.round((b - a) / MS_HARI));
 const daysBetween = (s) => selisih(toDate(s), today());
 const fmtTanggal = (s) => (s ? toDate(s).toLocaleDateString("id-ID", { dateStyle: "long" }) : "-");
+const fmtTanggalSingkat = (s) => (s ? toDate(s).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" }) : "-");
 const fmtAngka = (n, d = 2) => Number(n).toLocaleString("id-ID", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ---------- Aturan status (TEBAKAN, ubah angkanya di sini) ----------
@@ -174,7 +175,7 @@ function hitungStatus(b) {
   if (phDiLuar(b)) return "Perlu Diperhatikan";
   const umur = daysBetween(b.tanggal_tanam);
   if (umur >= 45) return "Mendekati Panen";
-  if ((umur >= 12 && umur <= 14) || (umur >= 19 && umur <= 21)) return "Mendekati Perpindahan Fase";
+  if ((umur >= 12 && umur <= 15) || (umur >= 19 && umur <= 22)) return "Mendekati Perpindahan Fase";
   return "Normal";
 }
 
@@ -183,110 +184,94 @@ function persist() {
   save(MOCK_KEY, data);
 }
 
-// ── Logika Pengingat Perpindahan Fase Sesuai Permintaan ──
-// Semai: awal s/d 14 hari → pindah ke Peremajaan
-// Peremajaan: hari ke-15 s/d 21 → pindah ke Pendewasaan
-// Pendewasaan: hari ke-22 s/d panen (45-55 hari, menyesuaikan AI)
+// Helper format pesan pengingat H-3 s/d Hari H tanpa awalan "H-3: Batch ..."
+function formatPesanPindahFase(kode, sisa, faseTujuan) {
+  if (sisa === 0) return `${kode}: Hari ini waktunya pindah ke fase ${faseTujuan}.`;
+  if (sisa >= 1 && sisa <= 3) return `${kode}: ${sisa} hari lagi waktunya pindah ke fase ${faseTujuan}.`;
+  return null;
+}
+
+// ── Logika Pengingat Perpindahan Fase ──
+// Semai: 1 - 14 hari → pindah ke Peremajaan pada hari ke-15 (H-3 = hari 12, H-2 = 13, H-1 = 14, Hari H = 15)
+// Peremajaan: 15 - 21 hari → pindah ke Pendewasaan pada hari ke-22 (H-3 = hari 19, H-2 = 20, H-1 = 21, Hari H = 22)
+// Pendewasaan: 22 hari s/d panen (menyesuaikan prediksi AI) → tidak ada pengingat perpindahan fase
 function getPengingatFase(b) {
   if (!b || !b.tanggal_tanam) return null;
   if (sudahPanen(b)) return null;
   const umur = daysBetween(b.tanggal_tanam);
   const kode = b.kode_pengelolaan || "-";
 
-  // 1. Fase Semai (awal s/d 14 hari) → pindah ke Peremajaan
-  if (umur <= 14) {
-    const sisa = 14 - umur;
-    if (sisa === 3) {
-      return `H-3: Batch ${kode}: 3 hari lagi waktunya pindah dari fase Semai ke Peremajaan (durasi 14 hari).`;
-    } else if (sisa === 2) {
-      return `H-2: Batch ${kode}: 2 hari lagi waktunya pindah ke fase Peremajaan (durasi 14 hari).`;
-    } else if (sisa === 1) {
-      return `H-1: Batch ${kode}: Besok waktunya pindah ke fase Peremajaan (durasi 14 hari).`;
-    } else if (sisa === 0) {
-      return `H: Batch ${kode}: Hari ini waktunya pindah ke fase Peremajaan (durasi 14 hari).`;
-    }
-    return null;
+  // 1. Fase Semai (1 - 14 hari) → pindah ke Peremajaan di hari ke-15 (H-3 s/d Hari H)
+  if (umur <= 15) {
+    return formatPesanPindahFase(kode, 15 - umur, "Peremajaan");
   }
 
-  // 2. Fase Peremajaan (hari ke-15 s/d 21) → pindah ke Pendewasaan
-  if (umur <= 21) {
-    const sisa = 21 - umur;
-    if (sisa === 3) {
-      return `H-3: Batch ${kode}: 3 hari lagi waktunya pindah ke fase Pendewasaan (sampai 21 hari).`;
-    } else if (sisa === 2) {
-      return `H-2: Batch ${kode}: 2 hari lagi waktunya pindah ke fase Pendewasaan (sampai 21 hari).`;
-    } else if (sisa === 1) {
-      return `H-1: Batch ${kode}: Besok waktunya pindah ke fase Pendewasaan (sampai 21 hari).`;
-    } else if (sisa === 0) {
-      return `H: Batch ${kode}: Hari ini waktunya pindah ke fase Pendewasaan (sampai 21 hari).`;
-    }
-    return null;
+  // 2. Fase Peremajaan (15 - 21 hari) → pindah ke Pendewasaan di hari ke-22 (H-3 s/d Hari H)
+  if (umur <= 22) {
+    return formatPesanPindahFase(kode, 22 - umur, "Pendewasaan");
   }
 
-  // 3. Fase Pendewasaan → menuju Panen (45-55 hari menyesuaikan AI)
-  const sisaPanen = 45 - umur;
-  if (sisaPanen === 3) {
-    return `${kode}: 3 hari lagi estimasi masuk masa panen.`;
-  } else if (sisaPanen === 2) {
-    return `${kode}: 2 hari lagi estimasi masuk masa panen.`;
-  } else if (sisaPanen === 1) {
-    return `${kode}: Besok estimasi masuk masa panen.`;
-  } else if (umur >= 45 && umur <= 55) {
-    return `${kode}: Sudah masuk masa panen.`;
-  } else if (umur > 55) {
-    return `${kode}: Sudah melewati 55 hari, segera lakukan panen.`;
-  }
   return null;
 }
 
 // ── Logika Riwayat Perpindahan Fase Otomatis (3 Fase Bertahap) ──
-// Semai: awal s/d 14 hari | Peremajaan: hari ke-15 s/d 21 | Pendewasaan: hari ke-22 s/d panen (45-55 hari)
-// Kolom "Lama" dibuat tetap: Semai = 14 hari, Peremajaan = 7 hari, Pendewasaan = 24 hari
+// Semai: 1 s/d 14 hari | Peremajaan: hari ke-15 s/d 21 | Pendewasaan: hari ke-22 s/d panen (menyesuaikan prediksi AI)
 function getFaseOtomatisList(b) {
   if (!b || !b.tanggal_tanam) return [];
-  const tanam = b.tanggal_tanam;
-  const umur = daysBetween(tanam);
+  const tanam = String(b.tanggal_tanam).slice(0, 10);
+  const hasPanen = panenList.find((p) => p.id_budidaya === b.id_budidaya) || (Array.isArray(b.panen) && b.panen.length ? b.panen[0] : null);
+  const tglPanen = hasPanen?.tanggal_panen || (hasPanen?.harvest_date ? String(hasPanen.harvest_date).slice(0, 10) : "");
+  const umur = selisih(toDate(tanam), tglPanen ? toDate(tglPanen) : today());
   const list = [];
 
-  // 1. Fase Semai (awal s/d 14 hari)
+  // 1. Fase Semai (1 s/d 14 hari)
   const tglSelesaiSemai = addDays(tanam, 14);
-  const sudahLewatSemai = umur >= 14;
-
+  const sudahLewatSemai = umur >= 15;
   list.push({
     urutan: 1,
     nama_fase: "Semai",
     tanggal_mulai: tanam,
     tanggal_selesai: sudahLewatSemai ? tglSelesaiSemai : "",
-    lama: "14 hari",
+    target: tglSelesaiSemai,
+    selesai: sudahLewatSemai,
+    lama: sudahLewatSemai
+      ? "14 hari"
+      : `Berjalan · ${Math.max(1, umur)} dari 14 hari`,
   });
 
-  // 2. Fase Peremajaan (hari ke-15 s/d 21) — muncul bertahap jika umur >= 14
-  if (umur >= 14) {
-    const tglMulaiPeremajaan = tglSelesaiSemai;
+  // 2. Fase Peremajaan (hari ke-15 s/d 21) — muncul bertahap jika umur >= 15
+  if (umur >= 15) {
+    const tglMulaiPeremajaan = addDays(tanam, 15);
     const tglSelesaiPeremajaan = addDays(tanam, 21);
-    const sudahLewatPeremajaan = umur >= 21;
-
+    const sudahLewatPeremajaan = umur >= 22;
     list.push({
       urutan: 2,
       nama_fase: "Peremajaan",
       tanggal_mulai: tglMulaiPeremajaan,
       tanggal_selesai: sudahLewatPeremajaan ? tglSelesaiPeremajaan : "",
-      lama: "7 hari",
+      target: tglSelesaiPeremajaan,
+      selesai: sudahLewatPeremajaan,
+      lama: sudahLewatPeremajaan
+        ? "7 hari"
+        : `Berjalan · ${Math.max(1, umur - 14)} dari 7 hari`,
     });
   }
 
-  // 3. Fase Pendewasaan (hari ke-22 s/d panen 45-55 hari) — muncul bertahap jika umur >= 21
-  if (umur >= 21) {
-    const tglMulaiPendewasaan = addDays(tanam, 21);
-    const hasPanen = panenList.find((p) => p.id_budidaya === b.id_budidaya) || (Array.isArray(b.panen) && b.panen.length ? b.panen[0] : null);
-    const tglPanen = hasPanen?.tanggal_panen || (hasPanen?.harvest_date ? hasPanen.harvest_date.slice(0, 10) : "");
-
+  // 3. Fase Pendewasaan (hari ke-22 s/d panen sesuai prediksi AI) — muncul bertahap jika umur >= 22
+  if (umur >= 22) {
+    const tglMulaiPendewasaan = addDays(tanam, 22);
+    const targetPanen = addDays(tanam, 50);
+    const selesaiDewasa = !!tglPanen;
     list.push({
       urutan: 3,
       nama_fase: "Pendewasaan",
       tanggal_mulai: tglMulaiPendewasaan,
-      tanggal_selesai: tglPanen ? tglPanen : "",
-      lama: "24 hari",
+      tanggal_selesai: tglPanen || "",
+      target: targetPanen,
+      selesai: selesaiDewasa,
+      lama: selesaiDewasa
+        ? Math.max(1, selisih(toDate(tglMulaiPendewasaan), toDate(tglPanen))) + " hari"
+        : `Berjalan · ${Math.max(1, umur - 21)} hari`,
     });
   }
 
@@ -362,12 +347,12 @@ function setLoading(on) {
 }
 
 // [BARU] Fase batch saat ini untuk kolom "Fase" di daftar
-// (aturan umur sama dengan "Fase saat ini" di halaman detail)
+// Semai: 1 - 14 hari | Peremajaan: 15 - 21 hari | Pendewasaan: 22 hari s/d panen
 function faseSaatIni(b) {
   if (!b.tanggal_tanam) return "-";
   const umur = daysBetween(b.tanggal_tanam);
-  if (umur < 14) return "Semai";
-  if (umur < 21) return "Peremajaan";
+  if (umur <= 14) return "Semai";
+  if (umur <= 21) return "Peremajaan";
   return sudahPanen(b) ? "Panen" : "Pendewasaan";
 }
 
@@ -449,23 +434,23 @@ function showDetail(id) {
   $("dt-lingkungan").textContent = b.kondisi_lingkungan || "-";
   $("dt-catatan").textContent = b.catatan || "-";
 
-  // Data fase otomatis — Semai: awal s/d 14 hari | Peremajaan: s/d 21 hari | Pendewasaan: s/d panen 45-55 hari
+  // Data fase otomatis — Semai: 1 s/d 14 hari | Peremajaan: 15 s/d 21 hari | Pendewasaan: 22 s/d panen (sesuai prediksi AI)
   let namaFase = "Semai";
   let nextFase = "Peremajaan";
-  let perkiraanTgl = addDays(b.tanggal_tanam, 14);
-  let sisaHari = Math.max(0, 14 - umur);
+  let perkiraanTgl = addDays(b.tanggal_tanam, 15);
+  let sisaHari = Math.max(0, 15 - umur);
   let mejaTujuan = "Meja Peremajaan";
 
-  if (umur >= 14 && umur < 21) {
+  if (umur >= 15 && umur <= 21) {
     namaFase = "Peremajaan";
     nextFase = "Pendewasaan";
-    perkiraanTgl = addDays(b.tanggal_tanam, 21);
-    sisaHari = Math.max(0, 21 - umur);
+    perkiraanTgl = addDays(b.tanggal_tanam, 22);
+    sisaHari = Math.max(0, 22 - umur);
     mejaTujuan = "Meja Pendewasaan";
-  } else if (umur >= 21) {
+  } else if (umur >= 22) {
     const isPanen = sudahPanen(b);
     namaFase = isPanen ? "Panen" : "Pendewasaan";
-    nextFase = isPanen ? "-" : "Panen (45 - 55 hari menyesuaikan AI)";
+    nextFase = isPanen ? "-" : "Panen (menyesuaikan prediksi AI)";
     perkiraanTgl = addDays(b.tanggal_tanam, 45);
     sisaHari = isPanen ? 0 : Math.max(0, 45 - umur);
     mejaTujuan = isPanen ? "-" : "Meja Panen";
@@ -487,21 +472,25 @@ function showDetail(id) {
   showOnly("detail");
 }
 
-// ---------- Riwayat perpindahan fase (Otomatis 3 Fase, tanpa Catatan & Aksi) ----------
+// ---------- Riwayat perpindahan fase (Timeline) ----------
 function renderHist() {
-  const rows = $("hist-rows");
-  rows.replaceChildren();
+  const garis = $("hist-line");
+  if (!garis) return;
+  garis.replaceChildren();
   const fList = getFaseOtomatisList(current);
+  if (!fList.length) {
+    garis.appendChild(el("li", "Tanggal tanam belum tercatat."));
+    return;
+  }
   fList.forEach((h) => {
-    const tr = el("tr");
-    tr.append(
-      el("td", String(h.urutan)),
-      el("td", h.nama_fase),
-      el("td", fmtTanggal(h.tanggal_mulai)),
-      el("td", h.tanggal_selesai ? fmtTanggal(h.tanggal_selesai) : "Berjalan"),
-      el("td", h.lama)
-    );
-    rows.appendChild(tr);
+    const li = el("li", undefined, h.selesai ? "" : "now");
+    const t = el("div", undefined, "t");
+    t.append(el("b", h.urutan + ". " + h.nama_fase), el("span", h.lama));
+    const akhirTxt = h.selesai
+      ? "Selesai " + fmtTanggalSingkat(h.tanggal_selesai)
+      : (h.urutan === 3 ? "Perkiraan panen " : "Target selesai ") + fmtTanggalSingkat(h.target);
+    li.append(t, el("p", "Mulai " + fmtTanggalSingkat(h.tanggal_mulai) + " · " + akhirTxt));
+    garis.appendChild(li);
   });
 }
 

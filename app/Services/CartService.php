@@ -25,7 +25,9 @@ class CartService
     public function addItem(Pengguna $pembeli, int $productId, int $quantity): ItemKeranjang
     {
         $cart = $this->getOrCreateCart($pembeli);
-        $product = Produk::with('stok')->findOrFail($productId);
+        $product = Produk::with('stok')
+            ->where('status_produk', true)
+            ->findOrFail($productId);
         $stock = $product->stok?->jumlah_stok ?? 0;
 
         if ($stock < $quantity) {

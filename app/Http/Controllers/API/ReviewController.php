@@ -44,6 +44,7 @@ class ReviewController extends Controller
         ->get()
         ->map(fn ($r) => [
             'nama_pembeli' => $r->pembeli->nama ?? $r->pembeli->name ?? 'Pembeli SelaSI',
+            'nama_produk'  => $r->nama_produk_snapshot,
             'rating'       => (int) $r->rating,
             'komentar'     => $r->komentar,
             'tanggal'      => $r->tanggal_ulasan?->toIso8601String(),
@@ -72,6 +73,8 @@ class ReviewController extends Controller
                 'id_pesanan' => $order->id_pesanan,
             ],
             [
+                'nama_produk_snapshot' => $product->nama_produk,
+                'foto_produk_snapshot' => $product->foto_produk,
                 'rating'         => $request->rating,
                 'komentar'       => $request->komentar ?? $request->comment,
                 'tanggal_ulasan' => Carbon::now(),

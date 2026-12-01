@@ -65,21 +65,23 @@ function kartu(p, i) {
   }
   if (habis) foto.appendChild(el("span", "Habis", "tag habis"));
 
-  // Nama Produk, Harga, Deskripsi, Stok
+  // Nama Produk, Deskripsi, Harga + Stok (sejajar kiri-kanan seperti Manajemen Produk pembudidaya)
   const isi = el("div", undefined, "isi");
   isi.appendChild(el("h3", p.nama));
   if (p.deskripsi) isi.appendChild(el("p", p.deskripsi, "desk"));
+  const meta = el("div", undefined, "meta");
   const harga = el("div", undefined, "harga");
   harga.append(document.createTextNode(K.rupiah(p.harga) + " "), el("small", "/ " + sat));
-  isi.appendChild(harga);
-  isi.appendChild(el("div", habis ? "Stok habis" : "Stok " + K.angka(p.stok) + " " + sat, "stok"));
+  meta.append(harga, el("span", habis ? "Stok habis" : "Stok " + K.angka(p.stok) + " " + sat, "stok"));
+  isi.appendChild(meta);
 
   // UC13: bagian Rating dan Ulasan membuka halaman ulasan produk
   const rl = el("a", undefined, "rating-link");
   rl.href = "ulasan-produk-pembeli.html?id=" + encodeURIComponent(p.id) + "&nama=" + encodeURIComponent(p.nama);
-  if (p.rating !== null && p.rating !== undefined && !isNaN(Number(p.rating))) {
+  const punyaUlasan = p.rating !== null && p.rating !== undefined && !isNaN(Number(p.rating)) && Number(p.jumlahUlasan ?? 0) > 0;
+  if (punyaUlasan) {
     rl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 17.6 6 20.9l1.3-6.7-5-4.7 6.8-.8z"/></svg>';
-    rl.append(Number(p.rating).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + (p.jumlahUlasan !== null && p.jumlahUlasan !== undefined ? " (" + p.jumlahUlasan + " ulasan)" : ""));
+    rl.append(Number(p.rating).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + " (" + p.jumlahUlasan + " ulasan)");
   } else {
     rl.textContent = "Rating dan Ulasan";
   }

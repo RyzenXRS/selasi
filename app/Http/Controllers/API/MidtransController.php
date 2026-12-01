@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\OrderResource;
 use App\Models\Pesanan;
 use App\Services\MidtransService;
+use App\Services\OrderService;
 use App\Traits\ApiResponse;
 use Exception;
 use Illuminate\Http\JsonResponse;
@@ -17,7 +18,8 @@ class MidtransController extends Controller
     use ApiResponse;
 
     public function __construct(
-        protected MidtransService $midtransService
+        protected MidtransService $midtransService,
+        protected OrderService $orderService
     ) {}
 
     /**
@@ -59,6 +61,7 @@ class MidtransController extends Controller
                 ->findOrFail($id);
 
             $order = $this->midtransService->checkAndSyncStatus($pesanan);
+            $order = $this->orderService->expireIfPastDeadline($order);
 
             return $this->successResponse(
                 new OrderResource($order),
